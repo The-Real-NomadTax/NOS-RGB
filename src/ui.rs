@@ -800,7 +800,6 @@ mod tests {
 
     #[test]
     fn the_startup_switch_turns_on_and_off() {
-        // Rune keeps startup entries in memory while testing; only an empty lock file is written.
         let mut ui = ui(Tab::Cooling);
         ui.click(STARTUP);
         assert!(ui.rt.state.autostart && autostart::enabled() && ui.rt.state.notice.is_none());
