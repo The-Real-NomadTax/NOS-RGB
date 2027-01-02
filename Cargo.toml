@@ -3,6 +3,7 @@ name = "nos-control"
 version = "0.1.0"
 edition = "2024"
 description = "Cooling, lighting, mouse and keyboard control"
+license = "MIT"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }

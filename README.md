@@ -77,3 +77,8 @@ the app.
 Built with [Rune](https://github.com/anomalyco/rune). The effects come from
 [ConjureRGB](https://github.com/Aspenini/ConjureRGB), and what the devices understand was learned with the help
 of other open-source projects, liquidctl, Solaar and libratbag among them.
+
+## License
+
+[MIT](LICENSE). The bundled Inter font and the effects from ConjureRGB keep their own licenses (the
+[SIL Open Font License](assets/Inter-LICENSE.txt) and CC0).

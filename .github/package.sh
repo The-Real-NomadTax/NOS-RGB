@@ -7,7 +7,7 @@ out=target/package
 rm -rf "$out"
 mkdir -p "$out/$name/licenses"
 install -m755 target/release/nos-control install.sh motherboard-fans.sh motherboard-lights.sh headset-lights.sh mouse.sh keyboard.sh "$out/$name/"
-cp -r README.md CHANGELOG.md docs "$out/$name/"
+cp -r README.md CHANGELOG.md LICENSE docs "$out/$name/"
 cp assets/Inter-LICENSE.txt "$out/$name/licenses/"
 python3 .github/licenses.py > "$out/$name/licenses/rust-packages.txt"
 tar -C "$out" --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" "$name"
