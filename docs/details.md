@@ -157,5 +157,5 @@ Releases follow the version in `Cargo.toml`. To make one:
 3. Commit and push that to `main`, then run `just release`.
 
 That pushes a tag such as `v0.1.1`. GitHub then builds the app, runs the tests and publishes the download
-(`.github/workflows/release.yml`), which takes a few minutes. Starting that workflow by hand on GitHub only builds
+(`.github/workflows/release.yml`), which takes about 10 minutes. Starting that workflow by hand on GitHub only builds
 the download, without publishing it.
