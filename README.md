@@ -1,153 +1,78 @@
 # NOS Control
 
-Controls an NZXT Kraken Elite (2024) and NZXT RGB Controller on Linux: pump and radiator fan
-speeds, fan and pump ring lighting, and the LCD (live temperatures, images and GIFs). It also controls
-motherboard fans, more lights, and the buttons and keys of some mice and keyboards; see below. Built with
-[Rune](https://github.com/anomalyco/rune).
+One app for the cooling, lights, mouse and keyboard of a Linux PC, instead of a separate Windows program for
+each brand.
+
+![The Lighting page, with an effect on every device](docs/images/lighting.png)
+
+## What it does
+
+- **Cooling:** shows temperatures and fan speeds, and runs the pump and fans on ready-made profiles, a fixed
+  speed or your own curve.
+- **Lighting:** plays the same effects on everything from the fans to the keyboard. There are 21 to choose
+  from, each with its own colors and settings, and you can add more.
+- **Cooler screen:** shows live temperatures, a picture or a GIF.
+- **Mouse:** sets what each button does.
+- **Keyboard:** sets what each key does, by clicking it on a picture of the keyboard.
+
+It stays in the tray and can start with your PC. Button and key changes are saved on the mouse and keyboard
+themselves, and you can always go back to the old ones.
+
+| Cooling | Keyboard | Cooler screen |
+|---|---|---|
+| ![The Cooling page](docs/images/cooling.png) | ![The Keyboard page](docs/images/keyboard.png) | ![The Display page](docs/images/display.png) |
+
+## What it works with
+
+| Device | What you can control |
+|---|---|
+| NZXT Kraken Elite (2024) | Pump, radiator fans, lights and screen |
+| NZXT RGB Controller | Lights |
+| MSI motherboards with an NCT6687 chip | Fans |
+| MSI 800-series motherboards | Lights on the ARGB headers |
+| Gigabyte Radeon RX 9070 XT GAMING OC | Lights |
+| Alienware AW520H headset | Lights |
+| Logitech G502 mice | Buttons, and lights on most models |
+| Keychron K2 Max (US layout, RGB), on its cable | Keys and lights |
+
+It was made for one particular PC, so it has only been tested with that PC's parts. Of the G502 mice, that is
+the G502 X PLUS.
+
+## Getting started
+
+NOS Control is made on Arch-based Linux and built from source, which needs
+[Rust](https://www.rust-lang.org/tools/install).
 
 ```sh
-./install.sh              # build and add to the app menu
-nos-control               # open the window; closing it leaves the app in the tray
-nos-control --background  # start in the tray with saved settings applied
-nos-control status        # print temperatures and speeds
+git clone https://github.com/The-Real-NomadTax/NOS-Control.git
+cd NOS-Control
+./install.sh
 ```
 
-- No root needed, but liquidctl's udev rules must be installed (`pacman -S liquidctl`).
-- Speed curves run on the cooler itself, but it forgets them when the PC restarts. The app sets them
-  again when it starts. They follow coolant temperature, and always reach 100%
-  at 59 °C. The pump can't go below 40%.
-- Closing the window leaves the app in the tray; quit it from the tray icon's menu. "Open in tray on
-  startup" starts it that way when you log in. Turn that on from the installed app, not `just run`,
-  which also stops when its terminal closes.
-- Moving lighting effects and the Temperatures screen only run while the app is running (the tray counts).
-- Settings are saved in `~/.config/nos-control/config.json`.
-- It was called NOS RGB before. Quit that, and `./install.sh` moves its settings over. The setup scripts
-  below still work as they were; running one again renames what it installed.
-- Fans plugged into the motherboard need a driver for speed control; see below.
+Then open NOS Control from your app menu. Each device needs access set up once, so run only what you have:
 
-## Lighting effects
+| For | Run |
+|---|---|
+| NZXT cooler and controller | `sudo pacman -S liquidctl` |
+| Motherboard fans | `./motherboard-fans.sh` |
+| Motherboard lights | `./motherboard-lights.sh` |
+| Graphics card lights | `sudo pacman -S ddcutil`, then restart |
+| Headset | `./headset-lights.sh` |
+| Mouse | `./mouse.sh` |
+| Keyboard | `./keyboard.sh` |
 
-Every effect is a [REXF](https://github.com/Aspenini/ConjureRGB/tree/master/spec/rexf) file, and all
-lights play the same ones. **Add…** on the Lighting page adds your own, or drop a `.rexf` file there.
+The scripts ask for your password, and each one undoes its changes when run with `--remove`. The app itself
+never needs root.
 
-- Added effects are copied to `~/.config/nos-control/effects`. Delete the file and restart the app to
-  remove one.
-- The app works out each LED's color about 30 times a second, so moving effects freeze when you quit
-  it. Still ones stay.
-- An NZXT channel with more than 40 LEDs, or an accessory the app doesn't know, shows one color at a
-  time.
-- Effects made to follow music, the screen or a temperature (`CONJURE_live`) play, but don't react.
+If you used this app when it was called NOS RGB, quit that first. `./install.sh` moves your settings over.
 
-## Motherboard fans
+## More
 
-`./motherboard-fans.sh` installs a third-party kernel driver for MSI boards with an NCT6687 fan
-chip ([nct6687d](https://github.com/Fred78290/nct6687d), from the AUR), loads it at startup and lets
-the `wheel` group set fan speeds. Undo it with `./motherboard-fans.sh --remove`.
+[NOS Control in detail](docs/details.md) covers how each device works, its limits, and how to develop and test
+the app.
 
-- It can't work on `linux-cachyos-eac`, the Easy Anti-Cheat kernel, which only loads drivers signed
-  by its own build. Pick `linux-cachyos` in the boot menu instead. Everything else in the app works
-  on either kernel.
-- These fans follow the hotter of CPU and GPU, and run at full speed from 95 °C. Each one stays on
-  its BIOS setting until you pick a profile.
-- The motherboard eases fans toward a new speed by about 2% a second, so big changes take a while.
-- They are controlled by the app, so it must be running (the tray counts). Within 30 seconds of it
-  stopping, even by a crash, the driver gives the fans back to the BIOS.
+## Credits
 
-## Motherboard RGB headers
-
-Fans plugged into the NZXT controller work as they are. For lights plugged into the motherboard's
-ARGB headers, `./motherboard-lights.sh` adds a rule that lets you use MSI's Mystic Light chip (USB
-`0db0:0076`, on 800-series boards) without root. Undo it with `./motherboard-lights.sh --remove`.
-
-- The board can't tell what is plugged in, so all four headers are always listed. The 12 V `JRGB`
-  header isn't supported.
-- It can't tell how many LEDs there are either, so a header shows one color at a time until you set
-  that: pick the header on the Lighting page and move "LEDs", up to 240. Effects then run along them.
-- The chip's USB link is slow, so set the real number of LEDs: 8 take 5 ms to change, 240 take 91.
-  Moving effects run at up to 30 changes a second. Meanwhile, those on headers without a number of
-  LEDs change only once a second, to not hold the others up.
-- It works on any kernel, including `linux-cachyos-eac`.
-
-## Graphics card lights
-
-The Gigabyte Radeon RX 9070 XT GAMING OC is on the Lighting page as "Graphics card".
-
-- Access without root comes from ddcutil's udev rule (`pacman -S ddcutil`, then restart).
-- It needs Linux 6.15 or newer.
-- Each fan and the side logo shows one color at a time. In moving effects each changes about 5 times a
-  second, because the graphics driver uses a lot of CPU for every change.
-- Other cards are left alone, even if they have a similar chip. OpenRGB knows many more.
-
-## Headset lights
-
-The alienheads on an Alienware AW520H (USB `413c:a519`) are on the Lighting page as "Headset" while it
-is plugged in over USB. `./headset-lights.sh` adds a rule that lets you use them without root. Undo it
-with `./headset-lights.sh --remove`.
-
-- Both sides show the same color. Moving effects change it up to 14 times a second.
-- The lights are off when the headset uses its 3.5 mm adapter.
-
-## Logitech G502 mice
-
-A G502 is on the Lighting page as "Mouse", and the Mouse page sets what its buttons do: a mouse button, a
-key with any of Ctrl, Shift, Alt and Super held, a media key, something the mouse does itself (like
-changing its DPI), or nothing. `./mouse.sh` adds a rule that lets you use it without root. Undo it with
-`./mouse.sh --remove`.
-
-- Only the G502 X PLUS was tested. The Proteus Core, Proteus Spectrum, HERO, LIGHTSPEED, X and X
-  LIGHTSPEED should work too, as the app asks the mouse what it can do. The Proteus Core, X and X
-  LIGHTSPEED have no lights the app can set.
-- Buttons are saved on the mouse, in the profile it is using, so they work without the app and on other
-  computers. "With G-Shift held" gives every button a second use while one set to "G-Shift (hold)" is down.
-- Before changing anything for the first time, the app copies the profile to `~/.config/nos-control/mouse`.
-  "Restore old buttons" puts the buttons back from there.
-- Macros, DPI values and switching profiles for each game aren't supported. Macros made by other programs
-  stay until you replace them.
-- On a wireless mouse, lights go out after the time set on the mouse (5 minutes on the X PLUS), and come
-  back when you use it. Lights, and moving effects most of all, use its battery.
-- When you quit the app, the mouse goes back to its own lighting.
-
-## Keychron K2 Max keyboards
-
-With its cable plugged in and the switch on its side on Cable, a K2 Max (US layout, RGB, USB `3434:0a20`)
-is on the Lighting page as "Keyboard". The Keyboard page sets what its keys do: a key with any of Ctrl,
-Shift, Alt and Super held, a media key, a mouse button, something the keyboard does itself, or nothing.
-`./keyboard.sh` adds a rule that lets you use it without root. Undo it with `./keyboard.sh --remove`.
-
-- It can't be set over 2.4 GHz or Bluetooth, as its firmware doesn't pass settings on from there. Keys and
-  the lighting under "Lighting on its own" are saved on the keyboard, so they stay when you go back to them.
-- Effects from the Lighting page light each key by itself, 20 times a second. They need firmware 1.1 or
-  newer, which [Keychron](https://www.keychron.com/pages/firmware-and-json-files-of-the-keychron-qmk-k-pro-and-k-max-series-keyboards)
-  has; updating clears the keyboard's settings. Keys and its own lighting work with older ones too.
-- The keyboard has one brightness for all its keys, so where an effect fades, each key is either lit or dark.
-- There is a set of keys for each side of the Mac and Windows switch, and for while Fn is held.
-- Before changing a key for the first time, the app copies them all to `~/.config/nos-control/keyboard`.
-  "Restore old keys" puts them back from there.
-- Making macros isn't supported. Ones made by other programs stay until you replace them.
-- When you quit the app, the keyboard goes back to its own lighting.
-
-## Development
-
-The `justfile` has everything (`pacman -S just`):
-
-```sh
-just                        # list the recipes
-just test                   # no hardware touched
-just test-hardware          # drives the real cooler, LCD and lights
-just test-motherboard-fans  # drives the real motherboard fans
-just test-motherboard-lights  # drives the motherboard's RGB headers
-just test-headset           # drives the headset's lights
-just test-mouse-lights      # drives a G502's lights
-just test-mouse-buttons     # changes a G502's last button and puts it back
-just test-keyboard-lights   # drives a K2 Max's lights
-just test-keyboard-keys     # changes a K2 Max's last key with Fn and puts it back
-just test-compare-fans      # sends one light round every fan, to compare them by eye
-just test-lights            # plays effects on every light at once
-just snap lighting out.png  # render a page without a window
-```
-
-Rune is pre-release, so `Cargo.toml` pins one revision. Protocol details come from the liquidctl
-and OpenRGB projects, and the headset's from recording what Alienware Command Center sends. What G502 mice
-understand comes from the Solaar, libratbag and OpenRGB projects, and what the K2 Max does
-from its firmware's source ([Keychron's QMK](https://github.com/Keychron/qmk_firmware)). The REXF reader and the effects in `assets/effects` come from ConjureRGB (MIT
-and CC0); "Off" is our own. Inter is bundled under `assets/Inter-LICENSE.txt`.
+Built with [Rune](https://github.com/anomalyco/rune). The effects come from
+[ConjureRGB](https://github.com/Aspenini/ConjureRGB), and what the devices understand was learned with the help
+of other open-source projects, liquidctl, Solaar and libratbag among them.
