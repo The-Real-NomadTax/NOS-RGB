@@ -1,0 +1,167 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Storm",
+    "id": "org.conjurergb.storm",
+    "description": "Dark clouds, and now and then a flash of lightning.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "motion"
+    ]
+  },
+  "duration": 16,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Clouds",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#04061c",
+        "#141c5c",
+        "#080c30",
+        "#28207a"
+      ]
+    },
+    {
+      "id": "lightning",
+      "label": "Lightning",
+      "type": "color",
+      "default": "#5068ff"
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab",
+        "easing": "sine"
+      },
+      "angle": 20,
+      "frequency": 0.7,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Billows",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#606060",
+          "#d0d0d0"
+        ],
+        "easing": "sine"
+      },
+      "angle": 160,
+      "frequency": 0.9,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "type": "solid",
+      "name": "A strike and its echo",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.42,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.426,
+            "value": 0.9,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.45,
+            "value": 0.15
+          },
+          {
+            "at": 0.46,
+            "value": 0.15,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.466,
+            "value": 0.7,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.53,
+            "value": 0
+          }
+        ]
+      },
+      "color": {
+        "param": "lightning"
+      }
+    },
+    {
+      "type": "solid",
+      "name": "Far away",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.8,
+            "value": 0,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.812,
+            "value": 0.35,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.86,
+            "value": 0
+          }
+        ]
+      },
+      "color": {
+        "param": "lightning"
+      }
+    }
+  ]
+}

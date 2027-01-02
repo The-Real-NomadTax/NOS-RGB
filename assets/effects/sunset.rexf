@@ -1,0 +1,88 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Sunset",
+    "id": "org.conjurergb.sunset",
+    "description": "Dusk colors that change almost too slowly to notice.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm",
+      "warm"
+    ]
+  },
+  "duration": 90,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff4000",
+        "#ff0840",
+        "#7010b0",
+        "#1818a0",
+        "#7010b0",
+        "#ff0840"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab"
+      },
+      "angle": 35,
+      "frequency": 0.45,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Clouds",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#909090"
+        ],
+        "easing": "sine"
+      },
+      "angle": 170,
+      "frequency": 0.8,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 3
+          }
+        ]
+      }
+    }
+  ]
+}

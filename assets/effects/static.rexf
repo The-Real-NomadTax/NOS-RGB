@@ -1,0 +1,35 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Static",
+    "id": "org.conjurergb.static",
+    "description": "One steady color.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm"
+    ]
+  },
+  "duration": 1,
+  "parameters": [
+    {
+      "id": "color",
+      "label": "Color",
+      "type": "color",
+      "default": "#7a3cff"
+    }
+  ],
+  "layers": [
+    {
+      "type": "solid",
+      "color": {
+        "param": "color"
+      }
+    }
+  ]
+}

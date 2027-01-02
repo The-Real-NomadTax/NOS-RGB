@@ -12,6 +12,7 @@ gif = "0.14"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 libc = "0.2"
 nusb = "0.2"
+rexf = { git = "https://github.com/Aspenini/ConjureRGB", rev = "c110c7591a7bc6034253cf9dcb1f850cb2f531dd" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

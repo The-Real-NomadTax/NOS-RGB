@@ -1,0 +1,168 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Starlight",
+    "id": "org.conjurergb.starlight",
+    "description": "Stars that twinkle in a dark sky.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm"
+    ]
+  },
+  "duration": 40,
+  "parameters": [
+    {
+      "id": "stars",
+      "label": "Stars",
+      "type": "color",
+      "default": "#4080ff"
+    },
+    {
+      "id": "sky",
+      "label": "Sky",
+      "type": "color",
+      "default": "#000824"
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": [
+          {
+            "color": "#000000",
+            "at": 0
+          },
+          {
+            "color": "#000000",
+            "at": 0.22
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#000000",
+            "at": 0.78
+          }
+        ],
+        "easing": "sine"
+      },
+      "angle": 24,
+      "frequency": 4.3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          {
+            "color": "#000000",
+            "at": 0
+          },
+          {
+            "color": "#000000",
+            "at": 0.22
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#000000",
+            "at": 0.78
+          }
+        ],
+        "easing": "sine"
+      },
+      "angle": 141,
+      "frequency": 3.7,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 7
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Twinkle",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          {
+            "color": "#000000",
+            "at": 0
+          },
+          {
+            "color": "#000000",
+            "at": 0.22
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#000000",
+            "at": 0.78
+          }
+        ],
+        "easing": "sine"
+      },
+      "angle": 80,
+      "frequency": 1.6,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": -16
+          }
+        ]
+      }
+    },
+    {
+      "type": "solid",
+      "name": "Color of the stars",
+      "blend": "multiply",
+      "color": {
+        "param": "stars"
+      }
+    },
+    {
+      "type": "solid",
+      "name": "Sky",
+      "blend": "screen",
+      "color": {
+        "param": "sky"
+      }
+    }
+  ]
+}

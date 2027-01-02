@@ -1,0 +1,90 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Ember",
+    "id": "org.conjurergb.ember",
+    "description": "A slow, uneven glow like coals.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "warm",
+      "motion"
+    ]
+  },
+  "duration": 16,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#2a0500",
+        "#ff4a00",
+        "#7a1200",
+        "#ff9a2e",
+        "#3d0800"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab"
+      },
+      "angle": 20,
+      "frequency": 0.6,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Flicker",
+      "blend": "multiply",
+      "opacity": 0.7,
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#5a5a5a",
+          "#d0d0d0",
+          "#707070"
+        ],
+        "easing": "sine"
+      },
+      "angle": 100,
+      "frequency": 0.8,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": -3
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -13,7 +13,7 @@ use image::imageops::{self, FilterType};
 use image::{AnimationDecoder, Rgba, RgbaImage};
 
 use crate::hw::kraken::{LCD, MAX_ASSET};
-use crate::hw::lights::Rgb;
+use crate::effects::Rgb;
 
 static BOLD: LazyLock<FontRef<'static>> = LazyLock::new(|| font(include_bytes!("../assets/Inter-SemiBold.ttf")));
 static MEDIUM: LazyLock<FontRef<'static>> = LazyLock::new(|| font(include_bytes!("../assets/Inter-Medium.ttf")));

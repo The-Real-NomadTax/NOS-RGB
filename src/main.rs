@@ -5,14 +5,17 @@
 
 mod autostart;
 mod config;
+mod effects;
 mod hw;
 mod lcd;
+mod stage;
 mod ui;
 mod worker;
 
 use rune::{App, AppSpec, Tray, TrayEvent, TrayIcon, TrayItem, TraySpec};
 
 use config::Config;
+use effects::Library;
 use ui::{State, Tab};
 
 const APP_ID: &str = "local.nos_rgb";
@@ -33,14 +36,25 @@ fn spec() -> AppSpec<State> {
             ("effects", |s| {
                 ui::demo(s);
                 s.tab = Tab::Lighting;
-                s.effects_open = true;
+                s.open = Some(ui::EFFECT.into());
+            }),
+            ("effect-settings", |s| {
+                ui::demo(s);
+                s.tab = Tab::Lighting;
+                s.config.lights.values_mut().for_each(|l| l.pick("org.conjurergb.wave"));
+                s.sync_picker();
+            }),
+            ("header", |s| {
+                ui::demo(s);
+                s.tab = Tab::Lighting;
+                ui::demo_header(s);
             }),
             ("display", |s| {
                 ui::demo(s);
                 s.tab = Tab::Display;
             }),
         ],
-        ..AppSpec::new("NOS RGB", (1040.0, 720.0), || State::new(Config::default()), ui::view)
+        ..AppSpec::new("NOS RGB", (1040.0, 720.0), || State::new(Config::default(), Library::built_in()), ui::view)
     }
 }
 
@@ -70,12 +84,14 @@ fn run(background: bool) {
         Ok(config) => (config, None),
         Err(e) => (Config::default(), Some(format!("Saved settings could not be read, so changes won't be saved: {e}"))),
     };
+    let (effects, unusable) = Config::effects_dir().map_or_else(|_| (Library::built_in(), Vec::new()), |dir| Library::load(&dir));
+    let notice = problem.clone().into_iter().chain(unusable).collect::<Vec<_>>().join(" ");
     let updates = handle.clone();
-    let commands = worker::start(config.clone(), Box::new(move |snap| updates.update(move |s, _| s.receive(snap))));
+    let commands = worker::start(config.clone(), effects.clone(), Box::new(move |snap| updates.update(move |s, _| s.receive(snap))));
     app = app.init(move || {
-        let mut state = State::new(config);
+        let mut state = State::new(config, effects);
         state.can_save = problem.is_none();
-        state.notice = problem;
+        state.notice = (!notice.is_empty()).then_some(notice);
         state.worker = Some(commands);
         state.autostart = autostart::enabled();
         state

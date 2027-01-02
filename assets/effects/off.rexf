@@ -1,0 +1,11 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Off",
+    "id": "local.nos_rgb.off",
+    "description": "No light.",
+    "license": "CC0-1.0"
+  },
+  "duration": 1,
+  "layers": [{ "type": "solid", "color": "#000000" }]
+}

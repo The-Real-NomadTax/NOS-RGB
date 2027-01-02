@@ -1,0 +1,66 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Sequence",
+    "id": "org.conjurergb.sequence",
+    "description": "Steps through your colors one at a time.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "cycle"
+    ]
+  },
+  "duration": 6,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff2d55",
+        "#ffffff",
+        "#1fb6ff"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "solid",
+      "color": {
+        "palette": {
+          "stops": {
+            "param": "colors"
+          },
+          "easing": {
+            "type": "cubic-bezier",
+            "points": [
+              0.9,
+              0,
+              0.1,
+              1
+            ]
+          }
+        },
+        "at": {
+          "keyframes": [
+            {
+              "at": 0,
+              "value": 0
+            },
+            {
+              "at": 1,
+              "value": 1
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

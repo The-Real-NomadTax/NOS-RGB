@@ -1,0 +1,117 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Aurora",
+    "id": "org.conjurergb.aurora",
+    "description": "Curtains of green and violet light drifting across a night sky.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm",
+      "motion"
+    ]
+  },
+  "duration": 30,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#00ff60",
+        "#00c090",
+        "#1040ff",
+        "#8010e0",
+        "#1040ff",
+        "#00c090"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab"
+      },
+      "angle": 15,
+      "frequency": 0.6,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Curtains",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#121212",
+          "#a0a0a0",
+          "#242424"
+        ],
+        "easing": "sine"
+      },
+      "angle": 8,
+      "frequency": 1.1,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 3
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Folds",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#383838",
+          "#c0c0c0"
+        ],
+        "easing": "sine"
+      },
+      "angle": 165,
+      "frequency": 0.7,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 4
+          }
+        ]
+      }
+    }
+  ]
+}

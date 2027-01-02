@@ -37,6 +37,22 @@ impl Hid {
         self.file.write_all(&report)
     }
 
+    /// Sends a report as it is, for commands longer than the usual 64 bytes.
+    pub fn send_long(&mut self, report: &[u8]) -> io::Result<()> {
+        self.file.write_all(report)
+    }
+
+    /// Fails if the device was unplugged, without sending it anything.
+    pub fn check(&self) -> io::Result<()> {
+        let mut fd = libc::pollfd { fd: self.file.as_raw_fd(), events: 0, revents: 0 };
+        // SAFETY: `fd` is one valid pollfd for an open descriptor that outlives the call.
+        let ready = unsafe { libc::poll(&mut fd, 1, 0) };
+        if ready > 0 && fd.revents & (libc::POLLHUP | libc::POLLERR) != 0 {
+            return Err(io::Error::from_raw_os_error(libc::ENODEV));
+        }
+        Ok(())
+    }
+
     /// Sends `data` and waits for its reply. NZXT devices answer command `[a, b]` with a report
     /// starting `[a + 1, b]`. The kernel driver polls the same device, so unrelated reports are
     /// expected and skipped.

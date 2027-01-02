@@ -1,0 +1,63 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Neon Shift",
+    "id": "org.conjurergb.neon-shift",
+    "description": "Drifts between electric blue, purple and pink.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "neon",
+      "cycle"
+    ]
+  },
+  "duration": 2.7333,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#9d0c78",
+        "#5e027f",
+        "#0b1484",
+        "#0166ad"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "solid",
+      "color": {
+        "palette": {
+          "stops": {
+            "param": "colors"
+          },
+          "easing": {
+            "type": "exponential",
+            "rate": 2.103
+          }
+        },
+        "at": {
+          "keyframes": [
+            {
+              "at": 0,
+              "value": 0
+            },
+            {
+              "at": 1,
+              "value": 1
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

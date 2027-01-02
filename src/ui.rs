@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
+use rexf::{Parameter, ParameterKind, Value};
 use rune::{Color, Cursor, Cx, El, FileDialogOptions, Pixels, ScrollSpec, Tx, col, el, hex, row, text};
 use rune_kit::{
     Badge, BadgeVariant, Button, ButtonVariant, Callout, ColorPicker, Hsv, Kit, LineChart, PaletteSeed, SegmentedControl,
@@ -12,9 +13,10 @@ use rune_kit::{
 
 use crate::autostart;
 use crate::config::{BOARD_FULL, BOARD_POINTS, Config, Cooling, POINTS, Profile, Screen, Source};
+use crate::effects::{self, Library, Light, Rgb, Show};
 use crate::hw::board::Fan;
 use crate::hw::kraken::{Channel, Panel};
-use crate::hw::lights::{Effect, Light, Rgb};
+use crate::hw::mystic::MAX_LEDS;
 use crate::worker::{Cmd, Snapshot};
 
 #[derive(Clone, Copy, PartialEq)]
@@ -27,12 +29,17 @@ pub enum Tab {
 const TABS: [(Tab, &str); 3] = [(Tab::Cooling, "Cooling"), (Tab::Lighting, "Lighting"), (Tab::Display, "Display")];
 const STARTUP: &str = "Open in tray on startup";
 const SPEEDS: [&str; 5] = ["Slowest", "Slow", "Normal", "Fast", "Fastest"];
+/// Colors shown on a line.
+const SWATCHES: usize = 12;
+/// The key of the list of effects, for `State::open`.
+pub const EFFECT: &str = "effect";
 const PICTURES: [&str; 6] = ["gif", "png", "jpg", "jpeg", "webp", "bmp"];
 const PALETTE: [&str; 9] =
     ["#ff0000", "#ff6a00", "#ffd000", "#00ff40", "#00d5ff", "#0050ff", "#7c3aed", "#ff00a0", "#ffffff"];
 
 pub struct State {
     pub config: Config,
+    pub effects: Library,
     /// False when the saved settings couldn't be read, so they are never overwritten.
     pub can_save: bool,
     pub worker: Option<Sender<Cmd>>,
@@ -40,8 +47,10 @@ pub struct State {
     pub tab: Tab,
     /// The lighting zone being edited; `None` edits all of them together.
     zone: Option<String>,
-    color: usize,
-    pub effects_open: bool,
+    /// The color being edited: which of the effect's settings holds it, and its place in there.
+    color: (usize, usize),
+    /// The key of the list that is open.
+    pub open: Option<String>,
     /// The picker's own color, which keeps its hue through grays and black.
     picked: Hsv,
     accent: Hsv,
@@ -55,17 +64,18 @@ fn hsv(rgb: Rgb) -> Hsv {
 }
 
 impl State {
-    pub fn new(config: Config) -> State {
+    pub fn new(config: Config, effects: Library) -> State {
         let mut state = State {
             accent: hsv(config.accent),
             config,
+            effects,
             can_save: true,
             worker: None,
             snap: Snapshot::default(),
             tab: Tab::Cooling,
             zone: None,
-            color: 0,
-            effects_open: false,
+            color: (0, 0),
+            open: None,
             picked: Hsv::default(),
             preview: None,
             autostart: false,
@@ -144,6 +154,19 @@ impl State {
         }
     }
 
+    /// The motherboard header being edited, if it is just one.
+    fn header(&self) -> Option<u8> {
+        self.zone.as_ref()?.strip_prefix("board:")?.parse().ok()
+    }
+
+    fn set_header_leds(&mut self, header: u8, count: u8, done: bool) {
+        self.config.header_leds.insert(header, count);
+        self.send(Cmd::HeaderLeds(header, count));
+        if done {
+            self.save();
+        }
+    }
+
     fn light(&self) -> Light {
         self.targets().iter().find_map(|id| self.config.lights.get(id)).cloned().unwrap_or_default()
     }
@@ -151,8 +174,6 @@ impl State {
     fn edit_light(&mut self, done: bool, edit: impl FnOnce(&mut Light)) {
         let mut light = self.light();
         edit(&mut light);
-        light.normalize();
-        self.color = self.color.min(light.colors.len() - 1);
         for id in self.targets() {
             self.send(Cmd::Light(id.clone(), light.clone()));
             self.config.lights.insert(id, light.clone());
@@ -162,18 +183,65 @@ impl State {
         }
     }
 
-    fn sync_picker(&mut self) {
+    /// Every color of the current effect: which setting holds it, its place in there, and the color.
+    fn slots(&self) -> Vec<(usize, usize, Rgb)> {
         let light = self.light();
-        self.color = self.color.min(light.colors.len().saturating_sub(1));
-        if let Some(rgb) = light.colors.get(self.color) {
+        let Some(effect) = self.effects.get(&light.effect) else { return Vec::new() };
+        let parameters = effect.document.parameters.iter().enumerate();
+        parameters.flat_map(|(p, parameter)| light.colors(parameter).into_iter().enumerate().map(move |(i, rgb)| (p, i, rgb))).collect()
+    }
+
+    /// Points the picker at the chosen color, or the first one if that is gone.
+    pub fn sync_picker(&mut self) {
+        let slots = self.slots();
+        if let Some((p, i, rgb)) = slots.iter().find(|(p, i, _)| (*p, *i) == self.color).or(slots.first()) {
+            self.color = (*p, *i);
             self.picked = hsv(*rgb);
+        }
+    }
+
+    /// Changes the light by way of one of its effect's settings.
+    fn edit_setting(&mut self, p: usize, done: bool, edit: impl FnOnce(&mut Light, &Parameter)) {
+        let effects = self.effects.clone();
+        if let Some(parameter) = effects.get(&self.light().effect).and_then(|e| e.document.parameters.get(p)) {
+            self.edit_light(done, |light| edit(light, parameter));
         }
     }
 
     fn pick_color(&mut self, color: Hsv, done: bool) {
         self.picked = color;
-        let i = self.color;
-        self.edit_light(done, |light| light.colors[i] = color.to_srgb8());
+        let (p, i) = self.color;
+        self.edit_setting(p, done, |light, parameter| light.set_color(parameter, i, color.to_srgb8()));
+    }
+
+    fn add_color(&mut self, p: usize) {
+        let copy = self.picked.to_srgb8();
+        self.edit_setting(p, true, |light, parameter| light.add_color(parameter, copy));
+        let last = self.slots().iter().filter(|slot| slot.0 == p).count().saturating_sub(1);
+        self.color = (p, last);
+        self.sync_picker();
+    }
+
+    fn remove_color(&mut self, p: usize) {
+        let i = self.color.1;
+        self.edit_setting(p, true, |light, parameter| light.remove_color(parameter, i));
+        self.color.1 = i.saturating_sub(1);
+        self.sync_picker();
+    }
+
+    /// Copies an effect file to the app's own folder and shows it.
+    fn add_effect(&mut self, path: &Path) {
+        let added = Config::effects_dir().map_err(|e| e.to_string()).and_then(|dir| self.effects.import(&dir, path));
+        match added {
+            Ok(id) => {
+                self.notice = None;
+                self.send(Cmd::Effects(self.effects.clone()));
+                self.edit_light(true, |light| light.pick(&id));
+                self.color = (0, 0);
+                self.sync_picker();
+            }
+            Err(e) => self.notice = Some(format!("That effect can't be used: {e}")),
+        }
     }
 
     fn set_screen(&mut self, screen: Screen) {
@@ -217,6 +285,15 @@ fn choose_media(_: &mut State, tx: &mut Tx) {
     });
 }
 
+fn choose_effect(_: &mut State, tx: &mut Tx) {
+    let options = FileDialogOptions { title: "Add a lighting effect".into(), ..Default::default() }.filter("REXF effects", &[rexf::EXTENSION]);
+    tx.open_file(options, |s: &mut State, answer, _| match answer {
+        Ok(Some(path)) => s.add_effect(&path),
+        Ok(None) => {}
+        Err(e) => s.notice = Some(format!("The file chooser could not open: {e}. You can drop a file here instead.")),
+    });
+}
+
 pub fn kit() -> Kit {
     let c = |s| hex(s).expect("valid color");
     Kit::from_palette(PaletteSeed { bg: c("#0d0d12"), fg: c("#f2f2f7"), accent: c("#8b5cf6") })
@@ -237,7 +314,7 @@ pub fn view(s: &State, _: &mut Cx<State>) -> El {
         .as_tabs()
         .on_pick(|s: &mut State, i, _| {
             s.tab = TABS[i].0;
-            s.effects_open = false;
+            s.open = None;
         })
         .build(&k);
 
@@ -280,7 +357,7 @@ fn note(copy: impl Into<String>, k: &Kit) -> El {
 /// A label on the left and its control on the right.
 fn setting(label: &str, control: El, k: &Kit) -> El {
     row().w_full().min_h(28.0).gap(16.0).items_center()
-        .child(text(label).font(k.ty.ui).color(k.c.text_muted).w(92.0))
+        .child(text(label.to_owned()).font(k.ty.ui).color(k.c.text_muted).w(92.0).wrap())
         .child(control)
 }
 
@@ -479,9 +556,13 @@ fn lighting_page(s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
     for (i, (id, name, detail)) in std::iter::once(all).chain(each).enumerate() {
         let chosen = s.zone == id;
         let light = id.as_ref().and_then(|id| s.config.lights.get(id));
+        let shown = light.and_then(|l| {
+            let parameters = &s.effects.get(&l.effect)?.document.parameters;
+            parameters.iter().find_map(|p| l.colors(p).first().copied())
+        });
         let mut dot = el().size(12.0, 12.0).radius(6.0).border(1.0, k.c.border_strong);
-        if let Some(rgb) = light.filter(|l| l.effect.colors().1 > 0).and_then(|l| l.colors.first()) {
-            dot = dot.fill(swatch(*rgb));
+        if let Some(rgb) = shown {
+            dot = dot.fill(swatch(rgb));
         }
         zones = zones.child(
             row().key(format!("zone-{i}")).role("radio").checked(chosen).label(name.clone()).focusable(true)
@@ -490,7 +571,7 @@ fn lighting_page(s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
                 .hover(k.c.hover)
                 .on_press(move |s: &mut State| {
                     s.zone = id.clone();
-                    s.color = 0;
+                    s.color = (0, 0);
                     s.sync_picker();
                 })
                 .child(dot)
@@ -502,92 +583,200 @@ fn lighting_page(s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
         );
     }
 
-    if let Some(problem) = &s.snap.headers_error {
+    for problem in [&s.snap.gpu_error, &s.snap.headers_error, &s.snap.headset_error].into_iter().flatten() {
         zones = zones.child(note(problem.as_str(), k));
     }
 
     let light = s.light();
-    let effect = light.effect;
-    let effects = Select::new("effect", &Effect::ALL.map(Effect::name))
-        .label("Effect")
-        .appearance(SelectAppearance::Field)
-        .width(200.0)
-        .menu_width(200.0)
-        .max_height(430.0)
-        .current(Some(effect.name()))
-        .open(s.effects_open)
-        .on_toggle(|s: &mut State| s.effects_open = !s.effects_open)
-        .on_close(|s: &mut State| s.effects_open = false)
-        .on_choose(|s: &mut State, name: &str, _| {
-            s.effects_open = false;
-            if let Some(effect) = Effect::ALL.into_iter().find(|e| e.name() == name) {
-                s.edit_light(true, |l| l.effect = effect);
-                s.sync_picker();
-            }
-        })
-        .build(k, layer);
-    let mut editor = card("editor", k).grow(1.0).min_w(0.0).child(setting("Effect", effects, k));
+    let effect = s.effects.get(&light.effect);
+    let (ids, names): (Vec<String>, Vec<&str>) = s.effects.iter().map(|e| (e.id.clone(), e.name())).unzip();
+    let chosen = ids.iter().position(|id| *id == light.effect);
+    let effects = dropdown(s, k, layer, EFFECT, "Effect", &names, chosen, move |s, i| {
+        s.edit_light(true, |l| l.pick(&ids[i]));
+        s.color = (0, 0);
+        s.sync_picker();
+    });
+    let add = Button::new("Add…").variant(ButtonVariant::Ghost).on_press(choose_effect).build(k).key("effect-add");
+    let mut editor = card("editor", k).grow(1.0).min_w(0.0)
+        .child(setting("Effect", row().gap(8.0).items_center().child(effects).child(add), k));
 
-    let (min, max) = effect.colors();
-    if max > 0 {
-        if max > 1 {
-            let mut colors = row().gap(8.0).items_center();
-            for (i, rgb) in light.colors.iter().enumerate() {
-                let chosen = i == s.color;
-                colors = colors.child(
-                    el().key(format!("color-{i}")).role("radio").checked(chosen).label(format!("Color {}", i + 1))
-                        .focusable(true).size(26.0, 26.0).radius(13.0).fill(swatch(*rgb)).cursor(Cursor::Pointer)
-                        .border(if chosen { 3.0 } else { 1.0 }, if chosen { k.c.text_base } else { k.c.border_strong })
-                        .on_press(move |s: &mut State| {
-                            s.color = i;
-                            s.sync_picker();
-                        }),
-                );
+    match effect {
+        Some(effect) => {
+            if let Some(about) = &effect.document.metadata.description {
+                editor = editor.child(note(about.as_str(), k));
             }
-            if light.colors.len() < max {
-                colors = colors.child(
-                    Button::new("Add").variant(ButtonVariant::Ghost).on_press(|s: &mut State| {
-                        let copy = s.picked.to_srgb8();
-                        s.edit_light(true, |l| l.colors.push(copy));
-                        s.color = s.light().colors.len() - 1;
-                    }).build(k).key("color-add"),
-                );
+            let slots = s.slots();
+            for (p, parameter) in effect.document.parameters.iter().enumerate() {
+                if let Some(control) = parameter_control(s, k, layer, &light, p, parameter, slots.len()) {
+                    editor = editor.child(setting(parameter.label(), control, k));
+                }
             }
-            if light.colors.len() > min {
-                colors = colors.child(
-                    Button::new("Remove").variant(ButtonVariant::Ghost).on_press(|s: &mut State| {
-                        let i = s.color;
-                        s.edit_light(true, |l| {
-                            l.colors.remove(i);
-                        });
-                        s.sync_picker();
-                    }).build(k).key("color-remove"),
-                );
+            if let Some((p, _, _)) = slots.first() {
+                let label = if slots.len() == 1 { effect.document.parameters[*p].label() } else { "" };
+                editor = editor.child(setting(label, picker(s.picked, State::pick_color, k), k));
             }
-            editor = editor.child(setting("Colors", colors, k));
+            if Show::new(effect, &light).is_ok_and(|show| show.animated()) {
+                let speeds = SegmentedControl::new(&SPEEDS, Some(usize::from(light.speed.min(4)))).key("speed").label("Speed").fit()
+                    .on_pick(|s: &mut State, i, _| s.edit_light(true, |l| l.speed = i as u8))
+                    .build(k);
+                editor = editor.child(setting("Speed", speeds, k));
+                editor = editor.child(note("The app draws moving effects, so they stop where they are when you quit it. The tray counts as running.", k));
+                if s.targets().iter().any(|id| id.starts_with("gpu")) {
+                    editor = editor.child(note("Each fan on the graphics card shows one color at a time.", k));
+                }
+            }
         }
-        editor = editor.child(setting("Color", picker(s.picked, State::pick_color, k), k));
+        None => editor = editor.child(note(format!("The effect file {} is gone. Pick another effect, or add it again.", light.effect), k)),
     }
-    if effect.animated() {
-        let speed = usize::from(light.speed.min(4));
-        let speeds = SegmentedControl::new(&SPEEDS, Some(speed)).key("speed").label("Speed").fit()
-            .on_pick(|s: &mut State, i, _| s.edit_light(true, |l| l.speed = i as u8))
-            .build(k);
-        editor = editor.child(setting("Speed", speeds, k));
-    }
-    if effect.directional() {
-        let reverse = Switch::new(light.reverse).key("reverse").label("Reverse direction").hide_label()
-            .on_toggle(|s: &mut State| s.edit_light(true, |l| l.reverse = !l.reverse))
-            .build(k);
-        editor = editor.child(setting("Reverse", reverse, k));
-    }
-    if s.targets().iter().any(|id| id.starts_with("board")) && effect.animated() {
-        editor = editor.child(note("Motherboard headers have effects of their own, so they show the closest match.", k));
+    if let Some(header) = s.header() {
+        editor = editor.child(setting("LEDs", header_leds(s, k, header), k)).child(note(
+            "How many LEDs are plugged into this header, in total. The board can't tell. Effects then run along them; on \"One color\" the whole header changes together.",
+            k,
+        ));
     }
     if s.targets().iter().all(|id| !s.config.lights.contains_key(id)) {
         editor = editor.child(note("Not set from here yet. Your first change takes over from the current lighting.", k));
     }
-    row().key("lighting").w_full().gap(16.0).child(zones).child(editor)
+    row().key("lighting").w_full().gap(16.0).child(zones).child(editor).on_drop_files(|s: &mut State, files: &[PathBuf], _: &mut Tx| {
+        match files.iter().find(|p| effects::is_effect(p)) {
+            Some(path) => s.add_effect(path),
+            None => s.notice = Some("That isn't a lighting effect. Effects are .rexf files.".into()),
+        }
+    })
+}
+
+fn header_leds(s: &State, k: &Kit, header: u8) -> El {
+    let count = s.config.leds_on_header(header);
+    let shown = if count == 1 { "One color".to_owned() } else { count.to_string() };
+    let slider = Slider::new("header-leds", f32::from(count))
+        .range(1.0..=f32::from(MAX_LEDS))
+        .step(1.0)
+        .label("LEDs")
+        .hide_label()
+        .value_text(shown.as_str())
+        .fill()
+        .on_change(move |s: &mut State, v, done| s.set_header_leds(header, v.round() as u8, done))
+        .build(k);
+    row().grow(1.0).min_w(0.0).gap(12.0).items_center()
+        .child(row().grow(1.0).min_w(0.0).child(slider))
+        .child(text(shown).font(k.ty.ui_medium).color(k.c.text_base).w(72.0))
+}
+
+/// The control for one of an effect's settings. A lone color has none here, as the picker is enough.
+fn parameter_control(s: &State, k: &Kit, layer: &mut Vec<El>, light: &Light, p: usize, parameter: &Parameter, colors: usize) -> Option<El> {
+    let (id, label) = (parameter.id.clone(), parameter.label().to_owned());
+    let key = format!("setting-{id}");
+    Some(match (&parameter.kind, light.value(parameter)) {
+        (ParameterKind::Number { min, max, step, unit, .. }, Value::Number(value)) => {
+            let step = step.unwrap_or((max - min) / 100.0);
+            let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
+            let gap = if unit.as_deref().is_some_and(|u| u != "°") { " " } else { "" };
+            let shown = format!("{value:.digits$}{gap}{}", unit.as_deref().unwrap_or_default());
+            let slider = Slider::new(key, value as f32)
+                .range(*min as f32..=*max as f32)
+                .step(step as f32)
+                .label(label)
+                .hide_label()
+                .value_text(shown.as_str())
+                .fill()
+                .on_change(move |s: &mut State, v, done| {
+                    s.edit_light(done, |l| drop(l.values.insert(id.clone(), Value::Number(f64::from(v)))));
+                })
+                .build(k);
+            row().grow(1.0).min_w(0.0).gap(12.0).items_center()
+                .child(row().grow(1.0).min_w(0.0).child(slider))
+                .child(text(shown).font(k.ty.ui_medium).color(k.c.text_base).w(56.0))
+        }
+        (ParameterKind::Boolean { .. }, Value::Boolean(on)) => Switch::new(on).key(key).label(label).hide_label()
+            .on_toggle(move |s: &mut State| s.edit_light(true, |l| drop(l.values.insert(id.clone(), Value::Boolean(!on)))))
+            .build(k),
+        (ParameterKind::Choice { options, .. }, Value::Text(chosen)) => {
+            let names: Vec<&str> = options.iter().map(|o| o.label.as_deref().unwrap_or(&o.id)).collect();
+            let picks: Vec<String> = options.iter().map(|o| o.id.clone()).collect();
+            let current = picks.iter().position(|o| *o == chosen);
+            dropdown(s, k, layer, &key, &label, &names, current, move |s, i| {
+                s.edit_light(true, |l| drop(l.values.insert(id.clone(), Value::Text(picks[i].clone()))));
+            })
+        }
+        (ParameterKind::Color { .. }, _) if colors == 1 => return None,
+        (ParameterKind::Color { .. } | ParameterKind::Palette { .. }, _) => {
+            let rgbs = light.colors(parameter);
+            let mut lines = col().gap(8.0);
+            for (line, some) in rgbs.chunks(SWATCHES).enumerate() {
+                let mut chips = row().gap(8.0).items_center();
+                for (n, rgb) in some.iter().enumerate() {
+                    let slot = (p, line * SWATCHES + n);
+                    let chosen = s.color == slot;
+                    let name = if rgbs.len() > 1 { format!("{label} {}", slot.1 + 1) } else { label.clone() };
+                    chips = chips.child(
+                        el().key(format!("color-{p}-{}", slot.1)).role("radio").checked(chosen).label(name)
+                            .focusable(true).size(26.0, 26.0).radius(13.0).fill(swatch(*rgb)).cursor(Cursor::Pointer)
+                            .border(if chosen { 3.0 } else { 1.0 }, if chosen { k.c.text_base } else { k.c.border_strong })
+                            .on_press(move |s: &mut State| {
+                                s.color = slot;
+                                s.sync_picker();
+                            }),
+                    );
+                }
+                lines = lines.child(chips);
+            }
+            if let ParameterKind::Palette { min_stops, max_stops, .. } = &parameter.kind {
+                let mut buttons = row().gap(8.0);
+                if rgbs.len() < max_stops.unwrap_or(rexf::MAX_STOPS) {
+                    buttons = buttons.child(
+                        Button::new("Add color").variant(ButtonVariant::Ghost)
+                            .on_press(move |s: &mut State| s.add_color(p))
+                            .build(k).key(format!("color-add-{p}")),
+                    );
+                }
+                if rgbs.len() > min_stops.unwrap_or(1) && s.color.0 == p {
+                    buttons = buttons.child(
+                        Button::new("Remove color").variant(ButtonVariant::Ghost)
+                            .on_press(move |s: &mut State| s.remove_color(p))
+                            .build(k).key(format!("color-remove-{p}")),
+                    );
+                }
+                lines = lines.child(buttons);
+            }
+            lines
+        }
+        _ => return None,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn dropdown(
+    s: &State, k: &Kit, layer: &mut Vec<El>, key: &str, label: &str, names: &[&str], chosen: Option<usize>,
+    pick: impl Fn(&mut State, usize) + Clone + 'static,
+) -> El {
+    // Names may repeat, as anyone can write an effect, so choices are told apart by position.
+    let names: Vec<String> = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            let before = names[..i].iter().filter(|n| *n == name).count();
+            if before == 0 { (*name).to_owned() } else { format!("{name} ({})", before + 1) }
+        })
+        .collect();
+    let toggled = key.to_owned();
+    let current = chosen.map(|i| names[i].clone());
+    Select::new(key, &names)
+        .label(label)
+        .appearance(SelectAppearance::Field)
+        .width(200.0)
+        .menu_width(200.0)
+        .max_height(430.0)
+        .current(current.as_deref())
+        .open(s.open.as_deref() == Some(key))
+        .on_toggle(move |s: &mut State| s.open = if s.open.as_ref() == Some(&toggled) { None } else { Some(toggled.clone()) })
+        .on_close(|s: &mut State| s.open = None)
+        .on_choose(move |s: &mut State, name: &str, _| {
+            s.open = None;
+            if let Some(i) = names.iter().position(|n| n == name) {
+                pick(s, i);
+            }
+        })
+        .build(k, layer)
 }
 
 fn picker(color: Hsv, set: fn(&mut State, Hsv, bool), k: &Kit) -> El {
@@ -720,7 +909,7 @@ mod tests {
 
     fn ui_with(tab: Tab, change: impl FnOnce(&mut State)) -> Ui {
         let (tx, sent) = channel();
-        let mut state = State::new(Config::default());
+        let mut state = State::new(Config::default(), Library::built_in());
         demo(&mut state);
         state.tab = tab;
         state.worker = Some(tx);
@@ -832,11 +1021,48 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let all = effect(&mut ui, "Breathing");
-        assert_eq!(all.len(), 6);
-        assert!(all.iter().all(|(_, e)| *e == Effect::Breathing));
+        assert_eq!(all.len(), 8);
+        assert!(all.iter().all(|(_, e)| e == "org.conjurergb.breathing"));
 
         ui.click("Fan group 1");
-        assert_eq!(effect(&mut ui, "Rainbow flow"), [("controller:0".to_owned(), Effect::RainbowFlow)]);
+        assert_eq!(effect(&mut ui, "Rainbow"), [("controller:0".to_owned(), "org.conjurergb.rainbow".to_owned())]);
+    }
+
+    #[test]
+    fn a_motherboard_header_can_be_told_its_leds() {
+        let mut ui = ui(Tab::Lighting);
+        let shown = |ui: &Ui| ui.rt.accessibility_json().to_string().contains("\"LEDs\"");
+        assert!(!shown(&ui), "not for all zones at once");
+        ui.click("Fan group 1");
+        assert!(!shown(&ui), "the controller knows its own");
+        ui.click("ARGB fan header");
+        assert!(shown(&ui));
+        ui.rt.state.set_header_leds(3, 36, true);
+        assert!(matches!(&ui.sent()[..], [Cmd::HeaderLeds(3, 36)]));
+        assert_eq!(ui.rt.state.config.leds_on_header(3), 36);
+    }
+
+    #[test]
+    fn an_effects_own_settings_can_be_changed() {
+        let mut ui = ui(Tab::Lighting);
+        let last = |ui: &Ui| match ui.sent().pop() {
+            Some(Cmd::Light(_, light)) => light,
+            _ => panic!("a light should change"),
+        };
+        ui.click("Effect");
+        ui.click("Wave");
+        last(&ui);
+        let wave = ui.rt.state.effects.get("org.conjurergb.wave").unwrap().document.parameters.clone();
+        ui.click("Add color");
+        assert_eq!(last(&ui).colors(&wave[0]).len(), 3);
+        ui.click("Colors 1");
+        ui.click("Remove color");
+        assert_eq!(last(&ui).colors(&wave[0]).len(), 2);
+        ui.click("Direction");
+        ui.click("Left");
+        assert_eq!(last(&ui).value(&wave[1]), Value::Text("left".into()));
+        ui.click("Fast");
+        assert_eq!(last(&ui).speed, 3);
     }
 
     #[test]
@@ -852,7 +1078,7 @@ mod tests {
 
     #[test]
     fn only_pictures_can_be_dropped() {
-        let mut s = State::new(Config::default());
+        let mut s = State::new(Config::default(), Library::built_in());
         s.set_media(&["notes.txt".into()]);
         assert!(s.config.screen.is_none() && s.notice.is_some());
         s.set_media(&["notes.txt".into(), "Cat.GIF".into()]);
@@ -882,8 +1108,10 @@ pub fn demo(s: &mut State) {
             zone("kraken:1", "Radiator fans", "F360 RGB Core"),
             zone("controller:0", "Fan group 1", "F120 RGB"),
             zone("controller:1", "Fan group 2", "F140 RGB Core"),
+            zone("gpu:0", "Graphics card", "Gigabyte RX 9070 XT"),
             zone("board:0", "ARGB header 1", "JARGB_V2_1"),
             zone("board:3", "ARGB fan header", "JAF_1"),
+            zone("headset:0", "Headset", "Alienware AW520H"),
         ],
         preview: Some(Arc::new(temperatures(&readings, s.config.accent))),
         ..Snapshot::default()
@@ -892,8 +1120,16 @@ pub fn demo(s: &mut State) {
     s.config.fan = Some(Cooling { profile: Profile::Custom, ..Cooling::new(Channel::Fan) });
     s.config.board.insert(4, Cooling { profile: Profile::Fixed, fixed: 35, ..Cooling::new(Channel::Fan) });
     s.config.lights.insert("kraken:0".into(), Light::default());
-    s.config.lights.insert("controller:0".into(), Light { colors: vec![[0, 213, 255]], ..Light::default() });
+    s.config.lights.insert("controller:0".into(), Light::one_color([0, 213, 255]));
     s.config.screen = Some(Screen::Temperatures);
+    s.sync_picker();
+}
+
+/// A motherboard header with a moving effect, on top of `demo`.
+pub fn demo_header(s: &mut State) {
+    s.zone = Some("board:0".into());
+    s.config.header_leds.insert(0, 36);
+    s.edit_light(false, |l| l.pick("org.conjurergb.rainbow"));
     s.sync_picker();
 }
 

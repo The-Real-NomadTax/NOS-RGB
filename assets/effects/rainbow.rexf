@@ -1,0 +1,95 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Rainbow",
+    "id": "org.conjurergb.rainbow",
+    "description": "The full spectrum moving across your setup.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "spectrum",
+      "motion"
+    ]
+  },
+  "duration": 6,
+  "parameters": [
+    {
+      "id": "direction",
+      "label": "Direction",
+      "type": "choice",
+      "default": "right",
+      "options": [
+        {
+          "id": "right",
+          "label": "Right",
+          "value": 0
+        },
+        {
+          "id": "down",
+          "label": "Down",
+          "value": 90
+        },
+        {
+          "id": "left",
+          "label": "Left",
+          "value": 180
+        },
+        {
+          "id": "up",
+          "label": "Up",
+          "value": 270
+        }
+      ]
+    },
+    {
+      "id": "bands",
+      "label": "Bands",
+      "type": "number",
+      "min": 0.25,
+      "max": 4,
+      "default": 1,
+      "step": 0.25
+    }
+  ],
+  "palettes": {
+    "spectrum": {
+      "stops": [
+        "#ff0000",
+        "#ffff00",
+        "#00ff00",
+        "#00ffff",
+        "#0000ff",
+        "#ff00ff"
+      ]
+    }
+  },
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": "spectrum",
+      "angle": {
+        "param": "direction"
+      },
+      "frequency": {
+        "param": "bands"
+      },
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    }
+  ]
+}

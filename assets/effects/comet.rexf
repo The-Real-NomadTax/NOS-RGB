@@ -1,0 +1,130 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Comet",
+    "id": "org.conjurergb.comet",
+    "description": "A bright head that pulls a fading tail behind it.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "motion"
+    ]
+  },
+  "duration": 3,
+  "parameters": [
+    {
+      "id": "color",
+      "label": "Color",
+      "type": "color",
+      "default": "#00b0ff"
+    },
+    {
+      "id": "background",
+      "label": "Background",
+      "type": "color",
+      "default": "#000618"
+    },
+    {
+      "id": "direction",
+      "label": "Direction",
+      "type": "choice",
+      "default": "right",
+      "options": [
+        {
+          "id": "right",
+          "label": "Right",
+          "value": 0
+        },
+        {
+          "id": "down",
+          "label": "Down",
+          "value": 90
+        },
+        {
+          "id": "left",
+          "label": "Left",
+          "value": 180
+        },
+        {
+          "id": "up",
+          "label": "Up",
+          "value": 270
+        }
+      ]
+    },
+    {
+      "id": "comets",
+      "label": "Comets",
+      "type": "number",
+      "min": 1,
+      "max": 4,
+      "default": 1,
+      "step": 1
+    }
+  ],
+  "layers": [
+    {
+      "type": "solid",
+      "color": {
+        "param": "color"
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Tail",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          {
+            "color": "#000000",
+            "at": 0
+          },
+          {
+            "color": "#000000",
+            "at": 0.3
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.96
+          },
+          {
+            "color": "#000000",
+            "at": 1
+          }
+        ],
+        "easing": "ease-in"
+      },
+      "angle": {
+        "param": "direction"
+      },
+      "frequency": {
+        "param": "comets"
+      },
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "solid",
+      "name": "Background",
+      "blend": "screen",
+      "color": {
+        "param": "background"
+      }
+    }
+  ]
+}

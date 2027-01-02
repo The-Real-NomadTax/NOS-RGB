@@ -18,9 +18,22 @@ nos-rgb status          # print temperatures and speeds
 - Closing the window leaves the app in the tray; quit it from the tray icon's menu. "Open in tray on
   startup" starts it that way when you log in. Turn that on from the installed app, not `just run`,
   which also stops when its terminal closes.
-- The Temperatures screen only updates while the app is running (the tray counts).
+- Moving lighting effects and the Temperatures screen only run while the app is running (the tray counts).
 - Settings are saved in `~/.config/nos-rgb/config.json`.
 - Fans plugged into the motherboard need a driver for speed control; see below.
+
+## Lighting effects
+
+Every effect is a [REXF](https://github.com/Aspenini/ConjureRGB/tree/master/spec/rexf) file, and all
+lights play the same ones. **Add…** on the Lighting page adds your own, or drop a `.rexf` file there.
+
+- Added effects are copied to `~/.config/nos-rgb/effects`. Delete the file and restart the app to
+  remove one.
+- The app works out each LED's color about 30 times a second, so moving effects freeze when you quit
+  it. Still ones stay.
+- An NZXT channel with more than 40 LEDs, or an accessory the app doesn't know, shows one color at a
+  time.
+- Effects made to follow music, the screen or a temperature (`CONJURE_live`) play, but don't react.
 
 ## Motherboard fans
 
@@ -45,8 +58,31 @@ ARGB headers, `./motherboard-lights.sh` adds a rule that lets you use MSI's Myst
 
 - The board can't tell what is plugged in, so all four headers are always listed. The 12 V `JRGB`
   header isn't supported.
-- The chip has its own effects, so animated ones show the closest match.
+- It can't tell how many LEDs there are either, so a header shows one color at a time until you set
+  that: pick the header on the Lighting page and move "LEDs", up to 240. Effects then run along them.
+- The chip's USB link is slow, so set the real number of LEDs: 8 take 5 ms to change, 240 take 91.
+  Moving effects run at up to 30 changes a second. Meanwhile, those on headers without a number of
+  LEDs change only once a second, to not hold the others up.
 - It works on any kernel, including `linux-cachyos-eac`.
+
+## Graphics card lights
+
+The Gigabyte Radeon RX 9070 XT GAMING OC is on the Lighting page as "Graphics card".
+
+- Access without root comes from ddcutil's udev rule (`pacman -S ddcutil`, then restart).
+- It needs Linux 6.15 or newer.
+- Each fan and the side logo shows one color at a time. In moving effects each changes about 5 times a
+  second, because the graphics driver uses a lot of CPU for every change.
+- Other cards are left alone, even if they have a similar chip. OpenRGB knows many more.
+
+## Headset lights
+
+The alienheads on an Alienware AW520H (USB `413c:a519`) are on the Lighting page as "Headset" while it
+is plugged in over USB. `./headset-lights.sh` adds a rule that lets you use them without root. Undo it
+with `./headset-lights.sh --remove`.
+
+- Both sides show the same color. Moving effects change it up to 14 times a second.
+- The lights are off when the headset uses its 3.5 mm adapter.
 
 ## Development
 
@@ -58,8 +94,12 @@ just test                   # no hardware touched
 just test-hardware          # drives the real cooler, LCD and lights
 just test-motherboard-fans  # drives the real motherboard fans
 just test-motherboard-lights  # drives the motherboard's RGB headers
+just test-headset           # drives the headset's lights
+just test-compare-fans      # sends one light round every fan, to compare them by eye
+just test-lights            # plays effects on every light at once
 just snap lighting out.png  # render a page without a window
 ```
 
 Rune is pre-release, so `Cargo.toml` pins one revision. Protocol details come from the liquidctl
-and OpenRGB projects. Inter is bundled under `assets/Inter-LICENSE.txt`.
+and OpenRGB projects, and the headset's from recording what Alienware Command Center sends. The REXF reader and the effects in `assets/effects` come from ConjureRGB (MIT
+and CC0); "Off" is our own. Inter is bundled under `assets/Inter-LICENSE.txt`.

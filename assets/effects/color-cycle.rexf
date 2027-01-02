@@ -1,0 +1,61 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Color Cycle",
+    "id": "org.conjurergb.color-cycle",
+    "description": "Everything fades through a set of colors together.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm",
+      "cycle"
+    ]
+  },
+  "duration": 12,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff2d55",
+        "#ffb300",
+        "#19d36b",
+        "#1fb6ff",
+        "#8a4dff"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "solid",
+      "color": {
+        "palette": {
+          "stops": {
+            "param": "colors"
+          },
+          "interpolation": "oklab"
+        },
+        "at": {
+          "keyframes": [
+            {
+              "at": 0,
+              "value": 0
+            },
+            {
+              "at": 1,
+              "value": 1
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

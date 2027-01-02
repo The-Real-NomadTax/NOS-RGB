@@ -1,0 +1,155 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Plasma",
+    "id": "org.conjurergb.plasma",
+    "description": "Colors that swirl through one another.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "neon",
+      "motion"
+    ]
+  },
+  "duration": 24,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff0050",
+        "#8000ff",
+        "#0020ff",
+        "#8000ff"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab"
+      },
+      "angle": 30,
+      "frequency": 0.8,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 2
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Swirl",
+      "opacity": 0.5,
+      "shape": "radial",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab"
+      },
+      "frequency": 0.9,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": -3
+          }
+        ]
+      },
+      "center": [
+        {
+          "keyframes": [
+            {
+              "at": 0,
+              "value": 0.2,
+              "easing": "sine"
+            },
+            {
+              "at": 0.5,
+              "value": 0.8,
+              "easing": "sine"
+            },
+            {
+              "at": 1,
+              "value": 0.2
+            }
+          ]
+        },
+        {
+          "keyframes": [
+            {
+              "at": 0,
+              "value": 0.5,
+              "easing": "sine"
+            },
+            {
+              "at": 0.25,
+              "value": 0.9,
+              "easing": "sine"
+            },
+            {
+              "at": 0.75,
+              "value": 0.1,
+              "easing": "sine"
+            },
+            {
+              "at": 1,
+              "value": 0.5
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "gradient",
+      "name": "Depth",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#484848",
+          "#d0d0d0"
+        ],
+        "easing": "sine"
+      },
+      "angle": 115,
+      "frequency": 0.9,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 4
+          }
+        ]
+      }
+    }
+  ]
+}

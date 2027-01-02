@@ -7,8 +7,9 @@ use std::{env, fs, io};
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{Light, Rgb};
 use crate::hw::kraken::Channel;
-use crate::hw::lights::{Light, Rgb};
+use crate::hw::mystic::MAX_LEDS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Profile {
@@ -184,6 +185,8 @@ pub struct Config {
     pub board: BTreeMap<u8, Cooling>,
     /// Keyed by zone, such as `kraken:0`.
     pub lights: BTreeMap<String, Light>,
+    /// LEDs on each motherboard header. Any not listed shows one color at a time.
+    pub header_leds: BTreeMap<u8, u8>,
     pub screen: Option<Screen>,
     pub sources: Vec<Source>,
     pub accent: Rgb,
@@ -196,6 +199,7 @@ impl Default for Config {
             fan: None,
             board: BTreeMap::new(),
             lights: BTreeMap::new(),
+            header_leds: BTreeMap::new(),
             screen: None,
             sources: Source::ALL.to_vec(),
             accent: [0x7c, 0x3a, 0xed],
@@ -204,6 +208,10 @@ impl Default for Config {
 }
 
 impl Config {
+    pub fn leds_on_header(&self, header: u8) -> u8 {
+        self.header_leds.get(&header).copied().unwrap_or(1).clamp(1, MAX_LEDS)
+    }
+
     pub fn cooling(&self, channel: Channel) -> Option<&Cooling> {
         match channel {
             Channel::Pump => self.pump.as_ref(),
@@ -211,11 +219,20 @@ impl Config {
         }
     }
 
-    fn path() -> io::Result<PathBuf> {
+    fn dir() -> io::Result<PathBuf> {
         let base = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
         base.or_else(|| env::home_dir().map(|h| h.join(".config")))
-            .map(|b| b.join("nos-rgb/config.json"))
+            .map(|b| b.join("nos-rgb"))
             .ok_or_else(|| io::Error::other("no home directory"))
+    }
+
+    fn path() -> io::Result<PathBuf> {
+        Ok(Self::dir()?.join("config.json"))
+    }
+
+    /// Where added effects are kept.
+    pub fn effects_dir() -> io::Result<PathBuf> {
+        Ok(Self::dir()?.join("effects"))
     }
 
     /// Missing settings are normal; unreadable ones are an error, so they aren't overwritten.
@@ -271,8 +288,10 @@ mod tests {
     fn settings_survive_saving_and_older_files_still_load() {
         let mut c = Config::default();
         c.board.insert(3, Cooling::new(Channel::Fan));
+        c.header_leds.insert(2, 36);
         let back: Config = serde_json::from_slice(&serde_json::to_vec(&c).unwrap()).unwrap();
         assert_eq!(back.board, c.board);
+        assert_eq!([0, 1, 2, 3].map(|h| back.leds_on_header(h)), [1, 1, 36, 1]);
         assert!(serde_json::from_str::<Config>("{\"pump\": null}").unwrap().board.is_empty());
     }
 

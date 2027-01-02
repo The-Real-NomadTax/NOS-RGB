@@ -12,15 +12,25 @@ use std::time::{Duration, Instant, SystemTime};
 use image::RgbaImage;
 
 use crate::config::{Config, Cooling, Profile, Screen, Source};
+use crate::effects::{Library, Light, Rgb, Show};
 use crate::hw::board::{Board, Fan};
+use crate::hw::gpu::{self, Gpu};
+use crate::hw::headset::{self, Headset};
 use crate::hw::hid::Hid;
 use crate::hw::kraken::{self, Asset, Channel, Kraken, Panel, Status};
-use crate::hw::lights::{self, Light, Rgb};
+use crate::hw::lights::{self, Accessory, Nzxt};
 use crate::hw::mystic::{self, Mystic};
 use crate::hw::sensors::Sensors;
 use crate::lcd::{self, Media, Reading};
+use crate::stage::{Driver, Layout, Stage};
 
 const CONTROLLER_PIDS: [u16; 2] = [0x2021, 0x2012];
+/// Devices with lights, as they start the ids of their zones.
+const KRAKEN: &str = "kraken";
+const CONTROLLER: &str = "controller";
+const GPU: &str = "gpu";
+const BOARD: &str = "board";
+const HEADSET: &str = "headset";
 const TICK: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(5);
 /// Shortest time between temperature screen uploads.
@@ -31,6 +41,12 @@ pub enum Cmd {
     /// A motherboard fan's setting; `None` gives it back to the BIOS.
     BoardFan(u8, Option<Cooling>),
     Light(String, Light),
+    /// How many LEDs a motherboard header has.
+    HeaderLeds(u8, u8),
+    /// The effects to choose from, after one was added.
+    Effects(Library),
+    /// A device's lights stopped working.
+    Dark(&'static str, io::Error),
     Screen(Screen),
     /// What the temperature screen shows.
     Style(Vec<Source>, Rgb),
@@ -59,6 +75,10 @@ pub struct Snapshot {
     pub zones: Vec<Zone>,
     /// Why the motherboard's RGB headers aren't among the zones.
     pub headers_error: Option<String>,
+    /// Why the graphics card's lights aren't among the zones.
+    pub gpu_error: Option<String>,
+    /// Why the headset's lights aren't among the zones.
+    pub headset_error: Option<String>,
     /// What this app last put on the LCD.
     pub preview: Option<Arc<RgbaImage>>,
     /// Set while a file is being converted or uploaded.
@@ -69,28 +89,31 @@ pub struct Snapshot {
 
 pub type Publish = Box<dyn Fn(Snapshot) + Send>;
 
-pub fn start(config: Config, publish: Publish) -> Sender<Cmd> {
+pub fn start(config: Config, effects: Library, publish: Publish) -> Sender<Cmd> {
     let (tx, rx) = mpsc::channel();
     let own = tx.clone();
     thread::Builder::new()
         .name("devices".into())
-        .spawn(move || Worker::new(config, own, publish).run(&rx))
+        .spawn(move || Worker::new(config, effects, own, publish).run(&rx))
         .expect("can start a thread");
     tx
 }
 
 struct Worker {
     config: Config,
+    effects: Library,
     tx: Sender<Cmd>,
     publish: Publish,
     sensors: Sensors,
     kraken: Option<Kraken>,
-    controller: Option<Hid>,
+    /// The lights being driven, by device.
+    stages: BTreeMap<&'static str, Stage>,
     retry_at: Instant,
     board: Option<Board>,
     board_retry_at: Instant,
-    headers: Option<Mystic>,
     headers_retry_at: Instant,
+    gpu_retry_at: Instant,
+    headset_retry_at: Instant,
     /// Smoothed temperature the motherboard fans follow.
     heat: Option<f32>,
     snap: Snapshot,
@@ -115,19 +138,21 @@ fn lost(e: &io::Error) -> bool {
 }
 
 impl Worker {
-    fn new(config: Config, tx: Sender<Cmd>, publish: Publish) -> Worker {
+    fn new(config: Config, effects: Library, tx: Sender<Cmd>, publish: Publish) -> Worker {
         Worker {
             config,
+            effects,
             tx,
             publish,
             sensors: Sensors::detect(),
             kraken: None,
-            controller: None,
+            stages: BTreeMap::new(),
             retry_at: Instant::now(),
             board: None,
             board_retry_at: Instant::now(),
-            headers: None,
             headers_retry_at: Instant::now(),
+            gpu_retry_at: Instant::now(),
+            headset_retry_at: Instant::now(),
             heat: None,
             snap: Snapshot::default(),
             load: 0,
@@ -151,13 +176,16 @@ impl Worker {
                     let slept = wall.elapsed().is_ok_and(|d| d > Duration::from_secs(20));
                     if slept {
                         self.kraken = None;
-                        self.controller = None;
-                        self.headers = None;
+                        self.stages.clear();
                         self.headers_retry_at = Instant::now();
+                        self.gpu_retry_at = Instant::now();
+                        self.headset_retry_at = Instant::now();
                         self.retry_at = Instant::now();
                     }
                     self.connect();
                     self.connect_headers();
+                    self.connect_gpu();
+                    self.connect_headset();
                     self.poll();
                     self.publish();
                     tick = Instant::now() + TICK;
@@ -174,7 +202,7 @@ impl Worker {
 
     /// Opens whatever isn't open yet and restores its saved settings.
     fn connect(&mut self) {
-        if (self.kraken.is_some() && self.controller.is_some()) || Instant::now() < self.retry_at {
+        if (self.kraken.is_some() && self.stages.contains_key(CONTROLLER)) || Instant::now() < self.retry_at {
             return;
         }
         self.retry_at = Instant::now() + RETRY;
@@ -192,16 +220,16 @@ impl Worker {
                 Err(e) => error = Some(e),
             }
         }
-        if self.controller.is_none()
+        if !self.stages.contains_key(CONTROLLER)
             && let Err(e) = self.setup_controller()
         {
-            self.controller = None;
             error = error.or(Some(e));
         }
         self.snap.device_error = error.map(|e| describe(&e));
     }
 
     fn setup_kraken(&mut self) -> io::Result<()> {
+        self.stages.remove(KRAKEN);
         let Some(k) = &mut self.kraken else { return Ok(()) };
         self.snap.panel = Some(k.panel()?);
         let found = k.accessories()?;
@@ -210,9 +238,14 @@ impl Worker {
                 k.set_curve(channel, &cooling.curve(channel))?;
             }
         }
-        self.set_zones("kraken", &found);
-        self.restore_lights("kraken")?;
+        let layouts = self.set_zones(KRAKEN, found);
         self.show_screen();
+        // The screen may have failed, and its lights are set up again with the rest then.
+        if let Some(k) = &self.kraken
+            && let Some(lights) = k.lights()?
+        {
+            self.light_up(KRAKEN, lights, layouts);
+        }
         Ok(())
     }
 
@@ -220,9 +253,11 @@ impl Worker {
         for pid in CONTROLLER_PIDS {
             if let Some(mut hid) = Hid::open(kraken::VID, pid)? {
                 let found = lights::accessories(&mut hid)?;
-                self.controller = Some(hid);
-                self.set_zones("controller", &found);
-                return self.restore_lights("controller");
+                let layouts = self.set_zones(CONTROLLER, found);
+                if let Some(lights) = Nzxt::open(kraken::VID, pid)? {
+                    self.light_up(CONTROLLER, lights, layouts);
+                }
+                return Ok(());
             }
         }
         Ok(())
@@ -231,22 +266,21 @@ impl Worker {
     /// Opens the motherboard's RGB headers. They are optional, so trouble with them is shown on the
     /// Lighting page only.
     fn connect_headers(&mut self) {
-        if self.headers.is_some() || Instant::now() < self.headers_retry_at {
+        if self.stages.contains_key(BOARD) || Instant::now() < self.headers_retry_at {
             return;
         }
         self.headers_retry_at = Instant::now() + RETRY;
-        self.snap.zones.retain(|z| !z.id.starts_with("board"));
+        self.snap.zones.retain(|z| !z.id.starts_with(BOARD));
+        self.snap.headers_error = None;
         match Mystic::open() {
-            Ok(None) => self.snap.headers_error = None,
+            Ok(None) => {}
             Ok(Some(headers)) => {
-                self.headers = Some(headers);
-                self.snap.headers_error = None;
                 for (i, (name, label)) in mystic::HEADERS.into_iter().enumerate() {
-                    self.snap.zones.push(Zone { id: format!("board:{i}"), name: name.into(), detail: label.into() });
+                    self.snap.zones.push(Zone { id: format!("{BOARD}:{i}"), name: name.into(), detail: label.into() });
                 }
                 self.sort_zones();
-                let restored = self.restore_lights("board");
-                self.check_headers(restored);
+                let layouts = (0..mystic::HEADERS.len() as u8).map(|header| self.header_layout(header)).collect();
+                self.light_up(BOARD, headers, layouts);
             }
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
                 self.snap.headers_error = Some("The motherboard's RGB headers need permission. The README explains how to give it.".into());
@@ -255,58 +289,124 @@ impl Worker {
         }
     }
 
-    fn check_headers(&mut self, result: io::Result<()>) {
-        if let Err(e) = result {
-            self.snap.headers_error = Some(format!("The motherboard refused a light setting: {e}"));
-            self.headers = None;
+    fn header_layout(&self, header: u8) -> Layout {
+        Layout { light: header, leds: mystic::strip(self.config.leds_on_header(header)) }
+    }
+
+    /// Opens the graphics card's lights, which are as optional as the headers.
+    fn connect_gpu(&mut self) {
+        if self.stages.contains_key(GPU) || Instant::now() < self.gpu_retry_at {
+            return;
+        }
+        self.gpu_retry_at = Instant::now() + RETRY;
+        self.snap.zones.retain(|z| !z.id.starts_with(GPU));
+        self.snap.gpu_error = None;
+        match Gpu::open() {
+            Ok(None) => {}
+            Ok(Some(gpu)) => {
+                self.snap.zones.push(Zone { id: format!("{GPU}:0"), name: "Graphics card".into(), detail: "Gigabyte RX 9070 XT".into() });
+                self.sort_zones();
+                self.light_up(GPU, gpu, vec![Layout { light: 0, leds: gpu::LEDS.to_vec() }]);
+            }
+            Err(e) if matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::NotFound) => {
+                self.snap.gpu_error = Some("The graphics card's lights need permission. The README explains how to give it.".into());
+            }
+            Err(e) => self.snap.gpu_error = Some(format!("The graphics card's lights can't be used: {e}")),
         }
     }
 
-    fn set_zones(&mut self, device: &str, found: &[Option<String>]) {
-        self.snap.zones.retain(|z| !z.id.starts_with(device));
-        for (i, detail) in found.iter().enumerate() {
-            let Some(detail) = detail else { continue };
-            let name = match (device, detail.as_str()) {
-                ("kraken", "Pump ring") => "Pump ring".into(),
-                ("kraken", _) => "Radiator fans".into(),
-                _ => format!("Fan group {}", i + 1),
-            };
-            let detail = if *detail == name { "Kraken Elite".into() } else { detail.clone() };
-            self.snap.zones.push(Zone { id: format!("{device}:{i}"), name, detail });
+    /// Opens the headset's lights. It may be unplugged at any time, which is no reason to complain.
+    fn connect_headset(&mut self) {
+        if self.stages.contains_key(HEADSET) || Instant::now() < self.headset_retry_at {
+            return;
         }
-        self.sort_zones();
+        self.headset_retry_at = Instant::now() + RETRY;
+        self.snap.zones.retain(|z| !z.id.starts_with(HEADSET));
+        self.snap.headset_error = None;
+        match Headset::open() {
+            Ok(None) => {}
+            Ok(Some(headset)) => {
+                self.snap.zones.push(Zone { id: format!("{HEADSET}:0"), name: "Headset".into(), detail: "Alienware AW520H".into() });
+                self.sort_zones();
+                self.light_up(HEADSET, headset, vec![Layout { light: 0, leds: headset::LEDS.to_vec() }]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.snap.headset_error = Some("The headset's lights need permission. The README explains how to give it.".into());
+            }
+            Err(e) => self.snap.headset_error = Some(format!("The headset's lights can't be used: {e}")),
+        }
     }
 
-    /// The cooler first, the motherboard last.
-    fn sort_zones(&mut self) {
-        let rank = |id: &str| ["kraken", "controller", "board"].iter().position(|d| id.starts_with(d));
-        self.snap.zones.sort_by_key(|z| (rank(&z.id), z.id.clone()));
-    }
-
-    fn restore_lights(&mut self, device: &str) -> io::Result<()> {
-        let lights: Vec<_> =
-            self.config.lights.iter().filter(|(id, _)| id.starts_with(device)).map(|(i, l)| (i.clone(), l.clone())).collect();
-        lights.iter().try_for_each(|(id, light)| self.set_light(id, light))
+    /// Hands a device's lights to a thread of their own and restores what they were showing.
+    fn light_up(&mut self, device: &'static str, driver: impl Driver, layouts: Vec<Layout>) {
+        let tx = self.tx.clone();
+        let stage = Stage::start(driver, layouts, move |e| drop(tx.send(Cmd::Dark(device, e))));
+        self.stages.insert(device, stage);
+        for (id, light) in self.config.lights.iter().filter(|(id, _)| id.starts_with(device)) {
+            self.play(id, light);
+        }
     }
 
     /// Does nothing while the device is unplugged; the setting is applied when it comes back.
-    fn set_light(&mut self, id: &str, light: &Light) -> io::Result<()> {
-        let Some((device, channel)) = id.split_once(':') else { return Ok(()) };
-        let Ok(channel) = channel.parse::<u8>() else { return Ok(()) };
-        if channel > 7 {
-            return Ok(());
+    fn play(&self, id: &str, light: &Light) {
+        let Some((device, channel)) = id.split_once(':') else { return };
+        // An added effect whose file is gone leaves the light alone. The Lighting page says so.
+        let (Some(stage), Ok(channel), Some(effect)) =
+            (self.stages.get(device), channel.parse(), self.effects.get(&light.effect))
+        else {
+            return;
+        };
+        if let Ok(show) = Show::new(effect, light) {
+            stage.play(channel, show);
         }
+    }
+
+    /// A device stopped taking colors. It is opened again after a while.
+    fn lights_failed(&mut self, device: &str, e: &io::Error) {
+        self.stages.remove(device);
         match device {
-            "kraken" => self.kraken.as_mut().map_or(Ok(()), |k| k.set_light(channel, light)),
-            "controller" => self.controller.as_mut().map_or(Ok(()), |c| c.send(&light.report(channel))),
-            "board" => self.headers.as_mut().map_or(Ok(()), |h| h.set_light(usize::from(channel), light)),
-            _ => Ok(()),
+            BOARD => self.snap.headers_error = Some(format!("The motherboard refused a light setting: {e}")),
+            // Unplugged, most likely. Opening it again tells.
+            HEADSET => self.snap.zones.retain(|z| !z.id.starts_with(HEADSET)),
+            GPU => self.snap.gpu_error = Some(format!("The graphics card refused a light setting: {e}")),
+            _ => {
+                self.snap.device_error = Some(describe(e));
+                if device == KRAKEN {
+                    self.kraken = None;
+                }
+            }
         }
+    }
+
+    /// Lists what is connected to an NZXT device and returns where its LEDs are.
+    fn set_zones(&mut self, device: &str, found: Vec<Option<Accessory>>) -> Vec<Layout> {
+        let mut layouts = Vec::new();
+        self.snap.zones.retain(|z| !z.id.starts_with(device));
+        for (i, accessory) in found.into_iter().enumerate() {
+            let Some(Accessory { name: detail, leds }) = accessory else { continue };
+            layouts.push(Layout { light: i as u8, leds });
+            let name = match (device, detail.as_str()) {
+                (KRAKEN, "Pump ring") => "Pump ring".into(),
+                (KRAKEN, _) => "Radiator fans".into(),
+                _ => format!("Fan group {}", i + 1),
+            };
+            let detail = if detail == name { "Kraken Elite".into() } else { detail };
+            self.snap.zones.push(Zone { id: format!("{device}:{i}"), name, detail });
+        }
+        self.sort_zones();
+        layouts
+    }
+
+    /// The cooler first, then the rest of the case, and the headset last.
+    fn sort_zones(&mut self) {
+        let rank = |id: &str| [KRAKEN, CONTROLLER, GPU, BOARD, HEADSET].iter().position(|d| id.starts_with(d));
+        self.snap.zones.sort_by_key(|z| (rank(&z.id), z.id.clone()));
     }
 
     fn apply(&mut self, cmds: Vec<Cmd>) {
         let (mut pump, mut fan, mut panel, mut screen) = (None, None, None, false);
         let mut lit = BTreeMap::new();
+        let mut counted = BTreeMap::new();
         let mut board = false;
         for cmd in cmds {
             match cmd {
@@ -320,6 +420,9 @@ impl Worker {
                     board = true;
                 }
                 Cmd::Light(id, light) => drop(lit.insert(id, light)),
+                Cmd::HeaderLeds(header, count) => drop(counted.insert(header, count)),
+                Cmd::Effects(effects) => self.effects = effects,
+                Cmd::Dark(device, e) => self.lights_failed(device, &e),
                 Cmd::Panel(p) => panel = Some(p),
                 Cmd::Style(sources, accent) => {
                     self.config.sources = sources;
@@ -349,16 +452,14 @@ impl Worker {
         if board {
             self.drive_board();
         }
-        for (id, light) in lit {
-            let sent = self.set_light(&id, &light);
-            if id.starts_with("kraken") {
-                self.check_kraken(sent);
-            } else if id.starts_with("board") {
-                self.check_headers(sent);
-            } else if let Err(e) = sent {
-                self.snap.device_error = Some(describe(&e));
-                self.controller = None;
+        for (header, count) in counted {
+            self.config.header_leds.insert(header, count);
+            if let Some(stage) = self.stages.get(BOARD) {
+                stage.arrange(self.header_layout(header));
             }
+        }
+        for (id, light) in lit {
+            self.play(&id, &light);
             self.config.lights.insert(id, light);
         }
         if let Some(panel) = panel {
@@ -455,7 +556,7 @@ impl Worker {
         let status = self.kraken.as_mut().map(Kraken::status).transpose();
         match status {
             Ok(status) => {
-                if status.is_some() && self.controller.is_some() {
+                if status.is_some() && self.stages.contains_key(CONTROLLER) {
                     self.snap.device_error = None;
                 }
                 self.snap.status = status;
@@ -571,7 +672,7 @@ mod tests {
     #[test]
     fn motherboard_fans_follow_the_heat_until_given_back() {
         let fake = Fake::new("worker");
-        let mut w = Worker::new(Config::default(), mpsc::channel().0, Box::new(|_| {}));
+        let mut w = Worker::new(Config::default(), Library::built_in(), mpsc::channel().0, Box::new(|_| {}));
         w.board = Some(fake.board());
         w.heat = Some(60.0);
         w.drive_board();

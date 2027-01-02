@@ -283,6 +283,7 @@ dependencies = [
  "image",
  "libc",
  "nusb",
+ "rexf",
  "rune",
  "rune-kit",
  "serde",
@@ -397,6 +398,15 @@ name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
+
+[[package]]
+name = "rexf"
+version = "1.0.0"
+source = "git+https://github.com/Aspenini/ConjureRGB?rev=c110c7591a7bc6034253cf9dcb1f850cb2f531dd#c110c7591a7bc6034253cf9dcb1f850cb2f531dd"
+dependencies = [
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "rune"

@@ -1,0 +1,58 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Gradient",
+    "id": "org.conjurergb.gradient",
+    "description": "A still blend from one side to the other.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm"
+    ]
+  },
+  "duration": 1,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff5f6d",
+        "#7a3cff",
+        "#1fb6ff"
+      ]
+    },
+    {
+      "id": "angle",
+      "label": "Angle",
+      "type": "number",
+      "min": 0,
+      "max": 360,
+      "default": 0,
+      "step": 5,
+      "unit": "°"
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab",
+        "wrap": "clamp"
+      },
+      "angle": {
+        "param": "angle"
+      }
+    }
+  ]
+}

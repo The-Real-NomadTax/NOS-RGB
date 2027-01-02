@@ -1,0 +1,115 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Fire",
+    "id": "org.conjurergb.fire",
+    "description": "Flames that leap and flicker.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "warm",
+      "motion"
+    ]
+  },
+  "duration": 12,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff2000",
+        "#ff6400",
+        "#c81000",
+        "#ff4000"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab"
+      },
+      "angle": 290,
+      "frequency": 0.8,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 5
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Tongues",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#2e2e2e",
+          "#e0e0e0",
+          "#505050"
+        ],
+        "easing": "sine"
+      },
+      "angle": 255,
+      "frequency": 1.3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 9
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Flicker",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#606060",
+          "#c8c8c8"
+        ],
+        "easing": "sine"
+      },
+      "angle": 20,
+      "frequency": 2.1,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": -13
+          }
+        ]
+      }
+    }
+  ]
+}

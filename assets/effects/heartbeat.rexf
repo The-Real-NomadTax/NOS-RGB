@@ -1,0 +1,76 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Heartbeat",
+    "id": "org.conjurergb.heartbeat",
+    "description": "A double beat, then a rest.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "motion"
+    ]
+  },
+  "duration": 1.5,
+  "parameters": [
+    {
+      "id": "color",
+      "label": "Color",
+      "type": "color",
+      "default": "#ff0028"
+    },
+    {
+      "id": "floor",
+      "label": "Dimmest",
+      "type": "number",
+      "min": 0,
+      "max": 0.5,
+      "default": 0.06,
+      "step": 0.01
+    }
+  ],
+  "layers": [
+    {
+      "type": "solid",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": {
+              "param": "floor"
+            },
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.1,
+            "value": 0.85,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.24,
+            "value": 0.3,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.36,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.75,
+            "value": {
+              "param": "floor"
+            }
+          }
+        ]
+      },
+      "color": {
+        "param": "color"
+      }
+    }
+  ]
+}

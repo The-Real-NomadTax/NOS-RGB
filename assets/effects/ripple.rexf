@@ -1,0 +1,91 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Ripple",
+    "id": "org.conjurergb.ripple",
+    "description": "Rings of color spreading from the middle.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "motion"
+    ]
+  },
+  "duration": 5,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#ff0060",
+        "#180030",
+        "#6020ff",
+        "#040828"
+      ]
+    },
+    {
+      "id": "direction",
+      "label": "Direction",
+      "type": "choice",
+      "default": "out",
+      "options": [
+        {
+          "id": "out",
+          "label": "Outwards",
+          "value": 1
+        },
+        {
+          "id": "in",
+          "label": "Inwards",
+          "value": -1
+        }
+      ]
+    },
+    {
+      "id": "rings",
+      "label": "Rings",
+      "type": "number",
+      "min": 0.5,
+      "max": 4,
+      "default": 1,
+      "step": 0.5
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "shape": "radial",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab",
+        "easing": "sine"
+      },
+      "frequency": {
+        "param": "rings"
+      },
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": {
+              "param": "direction"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

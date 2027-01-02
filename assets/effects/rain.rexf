@@ -1,0 +1,588 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Rain",
+    "id": "org.conjurergb.rain",
+    "description": "Drops falling here and there, each leaving a ripple.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm",
+      "motion"
+    ]
+  },
+  "duration": 8,
+  "parameters": [
+    {
+      "id": "drops",
+      "label": "Drops",
+      "type": "color",
+      "default": "#30a0ff"
+    },
+    {
+      "id": "water",
+      "label": "Water",
+      "type": "color",
+      "default": "#001038"
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.0,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.0264,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.22,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.0,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.22,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.18,
+        0.42
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.11,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.1364,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.33,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.11,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.33,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.74,
+        0.6
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.23,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.2564,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.45,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.23,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.45,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.45,
+        0.3
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.34,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.3664,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.56,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.34,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.56,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.9,
+        0.45
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.45,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.4764,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.67,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.45,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.67,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.3,
+        0.68
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.56,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.5864,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.78,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.56,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.78,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.62,
+        0.5
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.66,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.6864,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.88,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.66,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.88,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.08,
+        0.55
+      ]
+    },
+    {
+      "type": "gradient",
+      "blend": "screen",
+      "opacity": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 0.76,
+            "value": 0,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.7864,
+            "value": 1,
+            "easing": "ease-in-out"
+          },
+          {
+            "at": 0.98,
+            "value": 0
+          }
+        ]
+      },
+      "shape": "radial",
+      "palette": {
+        "stops": [
+          {
+            "color": "#ffffff00",
+            "at": 0
+          },
+          {
+            "color": "#ffffff",
+            "at": 0.5
+          },
+          {
+            "color": "#ffffff00",
+            "at": 1
+          }
+        ],
+        "easing": "sine",
+        "wrap": "clamp"
+      },
+      "frequency": 3,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": -1
+          },
+          {
+            "at": 0.76,
+            "value": -0.5,
+            "easing": "ease-out"
+          },
+          {
+            "at": 0.98,
+            "value": 2.6
+          }
+        ]
+      },
+      "center": [
+        0.52,
+        0.62
+      ]
+    },
+    {
+      "type": "solid",
+      "name": "Color of the drops",
+      "blend": "multiply",
+      "color": {
+        "param": "drops"
+      }
+    },
+    {
+      "type": "solid",
+      "name": "Water",
+      "blend": "screen",
+      "color": {
+        "param": "water"
+      }
+    }
+  ]
+}

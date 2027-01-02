@@ -1,18 +1,25 @@
 //! Checks against the real devices. They change speeds, lights and the LCD, so they only run when
 //! asked: `cargo test live -- --ignored --nocapture`.
 
+use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use image::{Rgba, RgbaImage};
 
 use super::board::{Board, Fan};
+use super::gpu::{self, Gpu};
+use super::headset::{self, Headset};
 use super::hid::Hid;
 use super::kraken::{Asset, Channel, Kraken, LCD, VID, asset_kib};
-use super::lights::{Effect, Light, accessories};
-use super::mystic::{HEADERS, Mystic};
-use crate::config::Cooling;
+use super::lights::{Accessory, Nzxt, accessories};
+use super::mystic::{HEADERS, Mystic, strip};
+use crate::config::{Config, Cooling};
+use crate::effects::{Library, Light, Rgb, Show};
 use crate::lcd::{self, Reading};
+use crate::stage::{Driver, Layout, Stage};
 
 #[test]
 #[ignore = "changes real hardware"]
@@ -95,25 +102,132 @@ fn live_lcd() {
     k.clear_assets().unwrap();
 }
 
+/// A driver that counts its frames.
+struct Counted<D>(D, Arc<AtomicUsize>);
+
+impl<D: Driver> Driver for Counted<D> {
+    fn set(&mut self, light: u8, colors: &[Rgb], moving: bool) -> io::Result<()> {
+        self.0.set(light, colors, moving)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.flush()
+    }
+
+    fn pause(&self) -> Duration {
+        self.0.pause()
+    }
+
+    fn keeps(&self, colors: &[Rgb]) -> bool {
+        self.0.keeps(colors)
+    }
+
+    fn settled(&self) -> bool {
+        self.0.settled()
+    }
+}
+
+/// Plays effects on every light at once, watching that the cooler still answers. Ends on the saved
+/// lighting.
 #[test]
 #[ignore = "changes real hardware"]
 fn live_lights() {
     let mut k = Kraken::open().unwrap().expect("Kraken connected");
     let mut c = Hid::open(VID, 0x2021).unwrap().expect("controller connected");
-    let found = accessories(&mut c).unwrap();
-    println!("controller {found:?}");
-    let mut all = |light: &Light| {
-        (0..2).for_each(|ch| k.set_light(ch, light).unwrap());
-        (0..3).for_each(|ch| c.send(&light.report(ch)).unwrap());
-        sleep(Duration::from_secs(2));
+    let layouts = |found: Vec<Option<Accessory>>| -> Vec<Layout> {
+        println!("{:?}", found.iter().flatten().map(|a| (&a.name, a.leds.len())).collect::<Vec<_>>());
+        (0..).zip(found).filter_map(|(light, a)| Some(Layout { light, leds: a?.leds })).collect()
     };
-    for colors in [vec![[255, 0, 0]], vec![[0, 255, 0]], vec![[0, 0, 255]]] {
-        all(&Light { effect: Effect::Static, colors, speed: 2, reverse: false });
+    let count = || Arc::new(AtomicUsize::new(0));
+    let failed = |e| panic!("lost: {e}");
+    let mut stages = Vec::new();
+    let mut start = |name: &'static str, driver: Nzxt, found| {
+        let n = count();
+        stages.push((name, Stage::start(Counted(driver, n.clone()), layouts(found), failed), n));
+    };
+    start("kraken", k.lights().unwrap().unwrap(), k.accessories().unwrap());
+    start("controller", Nzxt::open(VID, 0x2021).unwrap().unwrap(), accessories(&mut c).unwrap());
+    if let Some(driver) = Gpu::open().unwrap() {
+        let n = count();
+        let layout = Layout { light: 0, leds: gpu::LEDS.to_vec() };
+        stages.push(("gpu", Stage::start(Counted(driver, n.clone()), vec![layout], failed), n));
     }
-    all(&Light { effect: Effect::RainbowFlow, colors: vec![], speed: 4, reverse: false });
-    all(&Light::default());
-    accessories(&mut c).expect("the controller still answers");
-    k.accessories().expect("the cooler still answers");
+    if let Some(driver) = Mystic::open().unwrap() {
+        let n = count();
+        let config = Config::load().unwrap();
+        let layouts = (0..HEADERS.len() as u8).map(|light| Layout { light, leds: strip(config.leds_on_header(light)) }).collect();
+        stages.push(("board", Stage::start(Counted(driver, n.clone()), layouts, failed), n));
+    }
+
+    if let Some(driver) = Headset::open().unwrap() {
+        let n = count();
+        let layout = Layout { light: 0, leds: headset::LEDS.to_vec() };
+        stages.push(("headset", Stage::start(Counted(driver, n.clone()), vec![layout], failed), n));
+    }
+
+    let library = Library::built_in();
+    let play = |device: &str, channel: u8, light: &Light| {
+        if let (Some((_, stage, _)), Some(effect)) = (stages.iter().find(|s| s.0 == device), library.get(&light.effect)) {
+            stage.play(channel, Show::new(effect, light).unwrap());
+        }
+    };
+    let mut all = |light: Light, seconds: u64| {
+        stages.iter().for_each(|s| s.2.store(0, Ordering::Relaxed));
+        stages.iter().for_each(|s| (0..4).for_each(|channel| play(s.0, channel, &light)));
+        let mut slowest = Duration::ZERO;
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_secs(seconds) {
+            let asked = Instant::now();
+            k.status().expect("the cooler still answers");
+            slowest = slowest.max(asked.elapsed());
+            sleep(Duration::from_millis(250));
+        }
+        let rates: Vec<_> = stages.iter().map(|s| (s.0, s.2.load(Ordering::Relaxed) as f64 / seconds as f64)).collect();
+        println!("{}: frames a second {rates:.1?}, slowest answer {slowest:?}", light.effect);
+        rates
+    };
+    for rgb in [[255, 0, 0], [0, 255, 0], [0, 0, 255]] {
+        all(Light::one_color(rgb), 2);
+    }
+    for (effect, speed) in [("org.conjurergb.rainbow", 2), ("org.conjurergb.comet", 2), ("org.conjurergb.fire", 2), ("org.conjurergb.gradient", 2)] {
+        let rates = all(Light { effect: effect.into(), values: Default::default(), speed }, 6);
+        if !effect.ends_with("gradient") {
+            assert!(rates.iter().all(|r| r.1 > 5.0), "every device keeps up");
+        }
+    }
+    all(Light::default(), 1);
+    for (id, light) in Config::load().unwrap().lights {
+        let (device, channel) = id.split_once(':').unwrap();
+        play(device, channel.parse().unwrap(), &light);
+    }
+    sleep(Duration::from_secs(1));
+}
+
+/// Shows red, green, blue and then a rainbow on the headset, to check by eye. Ends on the saved color.
+#[test]
+#[ignore = "changes real hardware"]
+fn live_headset() {
+    let n = Arc::new(AtomicUsize::new(0));
+    let driver = Headset::open().unwrap().expect("headset connected");
+    let layout = Layout { light: 0, leds: headset::LEDS.to_vec() };
+    let stage = Stage::start(Counted(driver, n.clone()), vec![layout], |e| panic!("lost: {e}"));
+    let library = Library::built_in();
+    let play = |light: &Light| stage.play(0, Show::new(library.get(&light.effect).unwrap(), light).unwrap());
+    for (name, rgb) in [("red", [255, 0, 0]), ("green", [0, 255, 0]), ("blue", [0, 0, 255])] {
+        println!("{name}");
+        play(&Light::one_color(rgb));
+        sleep(Duration::from_secs(3));
+    }
+    n.store(0, Ordering::Relaxed);
+    play(&Light { effect: "org.conjurergb.rainbow".into(), values: Default::default(), speed: 2 });
+    sleep(Duration::from_secs(8));
+    let rate = n.load(Ordering::Relaxed) as f64 / 8.0;
+    println!("rainbow: {rate:.1} changes a second");
+    let saved = Config::load().unwrap().lights.remove("headset:0").unwrap_or_default();
+    play(&saved);
+    sleep(Duration::from_secs(1));
+    assert!(rate > 5.0, "the headset keeps up");
 }
 
 #[test]
@@ -160,24 +274,215 @@ fn live_board() {
 fn live_headers() {
     let open = || Mystic::open().expect("access; see motherboard-lights.sh").expect("Mystic Light connected");
     let before = open().rows();
-    println!("before {before:02x?}");
+    println!("before {:02x?}", &before[..HEADERS.len()]);
     let mut results = Vec::new();
-    for (effect, color) in [
-        (Effect::Static, [255, 0, 0]),
-        (Effect::Static, [0, 255, 0]),
-        (Effect::Static, [0, 0, 255]),
-        (Effect::RainbowFlow, [0; 3]),
-    ] {
+    for color in [[255, 0, 0], [0, 255, 0], [0, 0, 255]] {
         let mut m = open();
-        let light = Light { effect, colors: vec![color], speed: 2, reverse: false };
-        (0..HEADERS.len()).for_each(|i| m.set_light(i, &light).unwrap());
-        sleep(Duration::from_secs(2));
+        (0..HEADERS.len() as u8).for_each(|i| m.set(i, &[color], false).unwrap());
+        m.flush().unwrap();
+        sleep(Duration::from_secs(1));
         // Read back on a fresh connection, so this is the chip's answer and not our own copy.
         results.push((m.rows(), open().rows()));
     }
+
+    // LED by LED: blocks of three in red, green and blue, then one white LED running along.
+    const LEDS: usize = 30;
+    let mut m = open();
+    (0..HEADERS.len() as u8).for_each(|i| m.set(i, &blocks(LEDS), false).unwrap());
+    let begun = Instant::now();
+    m.flush().unwrap();
+    println!("every header switched to separate colors in {:?}", begun.elapsed());
+    sleep(Duration::from_secs(4));
+    results.push((m.rows(), open().rows()));
+    for lit in 0..LEDS {
+        let mut dot = vec![[0; 3]; LEDS];
+        dot[lit] = [255; 3];
+        (0..HEADERS.len() as u8).for_each(|i| m.set(i, &dot, true).unwrap());
+        let begun = Instant::now();
+        m.flush().unwrap();
+        let took = begun.elapsed();
+        if lit % 10 == 0 {
+            println!("one frame on all {} headers took {took:?}", HEADERS.len());
+        }
+        sleep(m.pause().saturating_sub(took));
+    }
+    // One header with separate LEDs isn't held up by the others, which change as one.
+    let n = Arc::new(AtomicUsize::new(0));
+    let layouts = (0..HEADERS.len() as u8).map(|light| Layout { light, leds: strip(if light == 2 { 8 } else { 1 }) }).collect();
+    let stage = Stage::start(Counted(m, n.clone()), layouts, |e| panic!("lost: {e}"));
+    let (library, aurora) = (Library::built_in(), Light { effect: "org.conjurergb.aurora".into(), values: Default::default(), speed: 4 });
+    (0..HEADERS.len() as u8).for_each(|i| stage.play(i, Show::new(library.get(&aurora.effect).unwrap(), &aurora).unwrap()));
+    sleep(Duration::from_secs(1));
+    n.store(0, Ordering::Relaxed);
+    sleep(Duration::from_secs(5));
+    let rate = n.load(Ordering::Relaxed) as f64 / 5.0;
+    println!("aurora on every header, one with separate LEDs: {rate} frames a second");
+    drop(stage);
+    sleep(Duration::from_millis(500)); // Its last frame.
+
     open().restore(&before).unwrap();
+    assert_eq!(open().rows(), before, "left as it was");
+    assert!(rate > 20.0, "about as smooth as the NZXT lights");
     for (sent, held) in results {
+        // The chip keeps its own LED count for the lights it drives together, so only headers count.
+        let (sent, held) = (&sent[..HEADERS.len()], &held[..HEADERS.len()]);
         println!("held {held:02x?}");
         assert_eq!(sent, held);
     }
+}
+
+/// Red, green and blue in turn, three LEDs each, so that even a small fan shows all of them.
+fn blocks(leds: usize) -> Vec<Rgb> {
+    (0..leds).map(|i| [[255, 0, 0], [0, 255, 0], [0, 0, 255]][i / 3 % 3]).collect()
+}
+
+/// The same white light going round every fan at once, to compare the motherboard's with NZXT's.
+#[test]
+#[ignore = "changes real hardware"]
+fn live_compare_fans() {
+    const SECONDS: u64 = 25;
+    wait_for_the_app_to_quit();
+    let config = Config::load().unwrap();
+    let mut k = Kraken::open().unwrap().expect("Kraken connected");
+    let mut c = Hid::open(VID, 0x2021).unwrap().expect("controller connected");
+    // Light, number of LEDs, and how many of them go round once.
+    let rings = |found: Vec<Option<Accessory>>| -> Vec<(u8, usize, usize)> {
+        let found = (0..).zip(found).filter_map(|(light, a)| Some((light, a?)));
+        found.map(|(light, a)| (light, a.leds.len(), if a.name.contains("Core") { 8 } else { a.leds.len() })).collect()
+    };
+    let (kraken, controller) = (rings(k.accessories().unwrap()), rings(accessories(&mut c).unwrap()));
+    let headers = (0..HEADERS.len() as u8).map(|h| (h, usize::from(config.leds_on_header(h)))).filter(|h| h.1 > 1);
+    let headers: Vec<_> = headers.map(|(h, leds)| (h, leds, leds)).collect();
+    assert!(!headers.is_empty(), "a motherboard header has its number of LEDs set");
+    println!("Every fan shows one white light going round, for {SECONDS} s. Starting in 5 s.");
+    sleep(Duration::from_secs(5));
+
+    let start = Instant::now();
+    let play = |name: &'static str, mut driver: Box<dyn Driver>, lights: Vec<(u8, usize, usize)>| {
+        println!("{name}: {lights:?}");
+        std::thread::spawn(move || {
+            let (mut frames, mut longest) = (0u32, Duration::ZERO);
+            while start.elapsed() < Duration::from_secs(SECONDS) {
+                let begun = Instant::now();
+                let at = start.elapsed().as_secs_f64() * 0.75;
+                for (light, leds, ring) in &lights {
+                    let glow = |i: usize| {
+                        let d = (at - (i % ring) as f64 / *ring as f64).rem_euclid(1.0);
+                        [((1.0 - d.min(1.0 - d) * 8.0).max(0.0) * 255.0) as u8; 3]
+                    };
+                    driver.set(*light, &(0..*leds).map(glow).collect::<Vec<Rgb>>(), true).unwrap();
+                }
+                driver.flush().unwrap();
+                sleep(driver.pause().saturating_sub(begun.elapsed()));
+                longest = longest.max(begun.elapsed());
+                frames += 1;
+            }
+            for (light, leds, _) in &lights {
+                driver.set(*light, &vec![config.accent; *leds], false).unwrap();
+            }
+            driver.flush().unwrap();
+            let rate = f64::from(frames) / SECONDS as f64;
+            println!("{name}: {rate:.1} frames a second, longest gap {longest:?}");
+            rate
+        })
+    };
+    let all = [
+        play("kraken", Box::new(k.lights().unwrap().unwrap()), kraken),
+        play("controller", Box::new(Nzxt::open(VID, 0x2021).unwrap().unwrap()), controller),
+        play("motherboard", Box::new(Mystic::open().unwrap().expect("Mystic Light connected")), headers),
+    ];
+    let rates = all.map(|t| t.join().unwrap());
+    println!("Done. Open NOS RGB to get your own lighting back.");
+    assert!(rates.iter().all(|r| *r > 25.0), "every fan is as smooth as the others");
+}
+
+/// Both would send to the chip at once.
+fn wait_for_the_app_to_quit() {
+    let running = || {
+        let processes = std::fs::read_dir("/proc").unwrap().flatten();
+        processes.map(|p| std::fs::read_to_string(p.path().join("comm")).unwrap_or_default()).any(|name| name.trim() == "nos-rgb")
+    };
+    if running() {
+        println!("NOS RGB is still running. Choose Quit in its tray icon's menu, and this goes on by itself.");
+        let begun = Instant::now();
+        while running() {
+            assert!(begun.elapsed() < Duration::from_secs(120), "NOS RGB is still running");
+            sleep(Duration::from_millis(500));
+        }
+        println!("It quit. Starting in 2 s, watch the fan.");
+        sleep(Duration::from_secs(2));
+    }
+}
+
+/// Runs everything the app does, without its window, and expects the cooler to answer throughout.
+/// The app's thread for devices never ends, so each screen needs a process of its own.
+fn run_worker(screen: crate::config::Screen) {
+    use crate::worker::{self, Cmd};
+    wait_for_the_app_to_quit();
+    let rainbow = Light { effect: "org.conjurergb.rainbow".into(), values: Default::default(), speed: 4 };
+    let mut config = Config::load().unwrap();
+    config.screen = Some(screen);
+    config.lights.values_mut().for_each(|light| *light = rainbow.clone());
+    let cooling = [Channel::Pump, Channel::Fan].map(|c| (c, config.cooling(c).cloned().unwrap_or_else(|| Cooling::new(c))));
+    let problems = Arc::new(AtomicUsize::new(0));
+    let seen = problems.clone();
+    let begun = Instant::now();
+    let app = worker::start(config, Library::built_in(), Box::new(move |snap| {
+        for problem in [snap.device_error, snap.screen_error].into_iter().flatten() {
+            println!("    {:.1?}: {problem}", begun.elapsed());
+            seen.fetch_add(1, Ordering::Relaxed);
+        }
+    }));
+    sleep(Duration::from_secs(8));
+    let connecting = problems.swap(0, Ordering::Relaxed);
+    // As if speeds were changed while the lights play.
+    for _ in 0..10 {
+        cooling.iter().for_each(|(channel, c)| app.send(Cmd::Cooling(*channel, c.clone())).unwrap());
+        sleep(Duration::from_millis(500));
+    }
+    let changing = problems.load(Ordering::Relaxed);
+    println!("problems while connecting {connecting}, while changing speeds {changing}");
+    assert_eq!(connecting + changing, 0);
+}
+
+#[test]
+#[ignore = "changes real hardware"]
+fn live_worker_built_in() {
+    run_worker(crate::config::Screen::BuiltIn);
+}
+
+#[test]
+#[ignore = "changes real hardware"]
+fn live_worker_temperatures() {
+    run_worker(crate::config::Screen::Temperatures);
+}
+
+/// Plays on the pump ring the way the app does, to check by eye that it follows.
+#[test]
+#[ignore = "changes real hardware"]
+fn live_pump_ring() {
+    wait_for_the_app_to_quit();
+    let k = Kraken::open().unwrap().expect("Kraken connected");
+    let mut lights = k.lights().unwrap().unwrap();
+    let round = |lights: &mut Nzxt, channels: &[u8]| {
+        let begun = Instant::now();
+        while begun.elapsed() < Duration::from_secs(7) {
+            let at = begun.elapsed().as_millis() as usize / 100;
+            let colors: Vec<Rgb> = (0..24).map(|i| if (i + 24 - at % 24) % 24 < 8 { [255, 0, 0] } else { [0, 0, 60] }).collect();
+            channels.iter().for_each(|c| lights.set(*c, &colors, true).unwrap());
+            sleep(Duration::from_millis(33));
+        }
+    };
+    println!("Watch the pump ring.\nStep 1, 7 s: a red part going round on blue, ring only");
+    round(&mut lights, &[0]);
+    println!("Step 2, 7 s: the same, on the ring and the radiator fans");
+    round(&mut lights, &[0, 1]);
+    println!("Step 3, 5 s: nothing is sent, so the red part should stand still");
+    sleep(Duration::from_secs(5));
+    println!("Step 4, 4 s: plain green");
+    (0..2).for_each(|c| lights.set(c, &[[0, 255, 0]; 24], false).unwrap());
+    sleep(Duration::from_secs(4));
+    println!("Step 5, 7 s: the red part going round again");
+    round(&mut lights, &[0, 1]);
+    println!("Done. In which steps did the ring do that? Open NOS RGB to get your own lighting back.");
 }

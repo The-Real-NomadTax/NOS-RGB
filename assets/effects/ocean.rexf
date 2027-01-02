@@ -1,0 +1,117 @@
+{
+  "rexf": "1.0",
+  "metadata": {
+    "name": "Ocean",
+    "id": "org.conjurergb.ocean",
+    "description": "Deep water with light playing through it.",
+    "authors": [
+      {
+        "name": "ConjureRGB contributors"
+      }
+    ],
+    "license": "CC0-1.0",
+    "version": "1.0",
+    "tags": [
+      "calm",
+      "motion"
+    ]
+  },
+  "duration": 24,
+  "parameters": [
+    {
+      "id": "colors",
+      "label": "Colors",
+      "type": "palette",
+      "minStops": 2,
+      "maxStops": 12,
+      "default": [
+        "#001a6e",
+        "#0050d0",
+        "#002c90",
+        "#00a0c0"
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "type": "gradient",
+      "palette": {
+        "stops": {
+          "param": "colors"
+        },
+        "interpolation": "oklab",
+        "easing": "sine"
+      },
+      "angle": 25,
+      "frequency": 0.7,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 1
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Light from above",
+      "blend": "screen",
+      "palette": {
+        "stops": [
+          "#000000",
+          "#000000",
+          "#006878",
+          "#000000"
+        ],
+        "easing": "sine"
+      },
+      "angle": 340,
+      "frequency": 1.4,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 3
+          }
+        ]
+      }
+    },
+    {
+      "type": "gradient",
+      "name": "Swell",
+      "blend": "multiply",
+      "palette": {
+        "stops": [
+          "#ffffff",
+          "#585858",
+          "#d0d0d0",
+          "#707070"
+        ],
+        "easing": "sine"
+      },
+      "angle": 200,
+      "frequency": 0.9,
+      "phase": {
+        "keyframes": [
+          {
+            "at": 0,
+            "value": 0
+          },
+          {
+            "at": 1,
+            "value": 2
+          }
+        ]
+      }
+    }
+  ]
+}

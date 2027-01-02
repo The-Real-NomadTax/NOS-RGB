@@ -23,7 +23,7 @@ lint:
 
 # Test the real cooler, LCD and lights; changes speeds and colors, so quit the app first
 test-hardware:
-    cargo test -- --ignored --nocapture --test-threads=1 --skip live_board --skip live_headers
+    cargo test -- --ignored --nocapture --test-threads=1 --skip live_board --skip live_headers --skip live_compare --skip live_worker --skip live_headset
 
 # Test the real motherboard fans; needs `just motherboard-fans`, so quit the app first
 test-motherboard-fans:
@@ -33,7 +33,24 @@ test-motherboard-fans:
 test-motherboard-lights:
     cargo test live_headers -- --ignored --nocapture
 
-# Render a page to a PNG without a window: cooling, lighting, effects or display
+# Test the headset's lights; needs `just headset-lights`, so quit the app first
+test-headset:
+    cargo test live_headset -- --ignored --nocapture
+
+# Send the same light round every fan, to compare the motherboard's with NZXT's by eye; quit the app first
+test-compare-fans:
+    cargo test live_compare_fans -- --ignored --nocapture
+
+# Check that the cooler keeps answering while its lights, screen and speeds are all in use; quit the app first
+test-app:
+    cargo test live_worker_built_in -- --ignored --nocapture
+    cargo test live_worker_temperatures -- --ignored --nocapture
+
+# Play effects on every light by eye; quit the app first
+test-lights:
+    cargo test live_lights -- --ignored --nocapture
+
+# Render a page to a PNG without a window: cooling, lighting, effects, effect-settings, header or display
 snap scene="cooling" out="target/snap.png":
     cargo run -- --snap {{quote(out)}} --scene {{quote(scene)}}
 
@@ -56,6 +73,14 @@ motherboard-lights:
 # Undo `motherboard-lights`; asks for your password
 remove-motherboard-lights:
     ./motherboard-lights.sh --remove
+
+# Allow control of an Alienware AW520H headset's lights; asks for your password
+headset-lights:
+    ./headset-lights.sh
+
+# Undo `headset-lights`; asks for your password
+remove-headset-lights:
+    ./headset-lights.sh --remove
 
 # Undo `motherboard-fans`; asks for your password
 remove-motherboard-fans:
