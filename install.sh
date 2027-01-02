@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds NOS Control and adds it to your app menu. No root needed.
+# Installs NOS Control and adds it to your app menu. No root needed. In a downloaded release the program is
+# already built; otherwise this builds it.
 set -eu
 cd "$(dirname "$0")"
 settings="${XDG_CONFIG_HOME:-$HOME/.config}"
@@ -12,8 +13,12 @@ if pgrep -u "$(id -u)" -x nos-rgb >/dev/null; then
     exit 1
 fi
 
-cargo build --release
-install -Dm755 target/release/nos-control "$HOME/.local/bin/nos-control"
+program=nos-control
+if [ ! -f "$program" ]; then
+    cargo build --release
+    program=target/release/nos-control
+fi
+install -Dm755 "$program" "$HOME/.local/bin/nos-control"
 mkdir -p "$apps"
 cat > "$apps/local.nos_control.desktop" <<EOF
 [Desktop Entry]

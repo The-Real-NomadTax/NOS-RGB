@@ -40,16 +40,16 @@ the G502 X PLUS.
 
 ## Getting started
 
-NOS Control is made on Arch-based Linux and built from source, which needs
-[Rust](https://www.rust-lang.org/tools/install).
+1. Download the `.tar.gz` file from the
+   [latest release](https://github.com/The-Real-NomadTax/NOS-Control/releases/latest) and unpack it.
+2. Run `./install.sh` in the unpacked folder.
+3. Open NOS Control from your app menu.
 
-```sh
-git clone https://github.com/The-Real-NomadTax/NOS-Control.git
-cd NOS-Control
-./install.sh
-```
+It needs a 64-bit PC and a Linux version from 2024 or newer, and is made on an Arch-based one. To update, do the
+same with the newer release; your settings stay. To build it yourself instead, install
+[Rust](https://www.rust-lang.org/tools/install), clone this repository and run `./install.sh` in it.
 
-Then open NOS Control from your app menu. Each device needs access set up once, so run only what you have:
+Each device needs access set up once, so run only what you have:
 
 | For | Run |
 |---|---|
@@ -68,6 +68,7 @@ If you used this app when it was called NOS RGB, quit that first. `./install.sh`
 
 ## More
 
+The [changelog](CHANGELOG.md) lists what is new in each release.
 [NOS Control in detail](docs/details.md) covers how each device works, its limits, and how to develop and test
 the app.
 

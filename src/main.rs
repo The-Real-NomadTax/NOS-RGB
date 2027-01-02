@@ -1,7 +1,7 @@
 //! Fan, pump, lighting and LCD control for the NZXT Kraken Elite and NZXT RGB Controller.
 //!
 //! `nos-control` opens the window; `--background` starts in the tray with saved settings applied;
-//! `status` prints the current readings.
+//! `status` prints the current readings and `--version` the version.
 
 mod autostart;
 mod config;
@@ -85,10 +85,11 @@ fn main() {
         [] => run(false),
         ["--background"] => run(true),
         ["status"] => status(),
+        ["--version"] => println!("NOS Control {}", env!("CARGO_PKG_VERSION")),
         // Rune's own headless tools (`--snap`, `--tree`, ...) never touch the devices.
         _ if cfg!(debug_assertions) && args[0].starts_with("--") => rune::run(spec()),
         _ => {
-            eprintln!("usage: nos-control [--background | status]");
+            eprintln!("usage: nos-control [--background | status | --version]");
             std::process::exit(2);
         }
     }

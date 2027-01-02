@@ -14,6 +14,8 @@ How each part works, what it needs and where its limits are. For what the app is
   which also stops when its terminal closes.
 - Moving lighting effects and the Temperatures screen only run while the app is running (the tray counts).
 - Settings are saved in `~/.config/nos-control/config.json`.
+- `nos-control --background` starts it in the tray, `nos-control status` prints temperatures and speeds, and
+  `nos-control --version` its version.
 - It was called NOS RGB before. Quit that, and `./install.sh` moves its settings over. The setup scripts
   below still work as they were; running one again renames what it installed.
 - Fans plugged into the motherboard need a driver for speed control; see [Motherboard fans](#motherboard-fans).
@@ -145,3 +147,15 @@ Command Center sends, and the K2 Max's from its firmware's source
 ([Keychron's QMK](https://github.com/Keychron/qmk_firmware)). The REXF reader and the effects in
 `assets/effects` come from ConjureRGB (MIT and CC0); "Off" is our own. Inter is bundled under
 `assets/Inter-LICENSE.txt`.
+
+### Releases
+
+Releases follow the version in `Cargo.toml`. To make one:
+
+1. Raise `version` in `Cargo.toml`, and run `cargo build` so `Cargo.lock` follows.
+2. Add a section for it to the top of `CHANGELOG.md`. It becomes the text of the release.
+3. Commit and push that to `main`, then run `just release`.
+
+That pushes a tag such as `v0.1.1`. GitHub then builds the app, runs the tests and publishes the download
+(`.github/workflows/release.yml`), which takes a few minutes. Starting that workflow by hand on GitHub only builds
+the download, without publishing it.

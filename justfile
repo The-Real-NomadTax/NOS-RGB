@@ -119,6 +119,20 @@ remove-keyboard:
 remove-motherboard-fans:
     ./motherboard-fans.sh --remove
 
+# Publish the version in Cargo.toml as a release on GitHub, which builds it; see docs/details.md
+release:
+    #!/bin/sh
+    set -eu
+    tag="v$(.github/version.sh)"
+    .github/notes.sh "$tag"
+    git fetch --quiet origin main
+    if [ -n "$(git status --porcelain)" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+        echo "Commit and push everything to main first." >&2
+        exit 1
+    fi
+    git tag -a "$tag" -m "NOS Control ${tag#v}"
+    git push origin "$tag"
+
 # Delete build output
 clean:
     cargo clean
