@@ -49,6 +49,27 @@ fn spec() -> AppSpec<State> {
                 s.tab = Tab::Lighting;
                 ui::demo_header(s);
             }),
+            ("mouse", |s| {
+                ui::demo(s);
+                s.tab = Tab::Mouse;
+                ui::demo_mouse(s, 3);
+            }),
+            ("mouse-key", |s| {
+                ui::demo(s);
+                s.tab = Tab::Mouse;
+                ui::demo_mouse(s, 4);
+                s.open = Some(ui::ACTION.into());
+            }),
+            ("keyboard", |s| {
+                ui::demo(s);
+                s.tab = Tab::Keyboard;
+                ui::demo_keyboard(s, 46, false);
+            }),
+            ("keyboard-fn", |s| {
+                ui::demo(s);
+                s.tab = Tab::Keyboard;
+                ui::demo_keyboard(s, 3, true);
+            }),
             ("display", |s| {
                 ui::demo(s);
                 s.tab = Tab::Display;
@@ -88,6 +109,7 @@ fn run(background: bool) {
     let notice = problem.clone().into_iter().chain(unusable).collect::<Vec<_>>().join(" ");
     let updates = handle.clone();
     let commands = worker::start(config.clone(), effects.clone(), Box::new(move |snap| updates.update(move |s, _| s.receive(snap))));
+    let devices = commands.clone();
     app = app.init(move || {
         let mut state = State::new(config, effects);
         state.can_save = problem.is_none();
@@ -118,6 +140,11 @@ fn run(background: bool) {
     }
     app.run();
     drop(tray);
+    // Gives the mouse its own lighting back, unless a device is stuck.
+    let (done, wait) = std::sync::mpsc::channel();
+    if devices.send(worker::Cmd::Quit(done)).is_ok() {
+        let _ = wait.recv_timeout(std::time::Duration::from_secs(2));
+    }
 }
 
 /// A white fan-like ring with a hub.

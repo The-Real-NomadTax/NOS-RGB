@@ -23,7 +23,7 @@ lint:
 
 # Test the real cooler, LCD and lights; changes speeds and colors, so quit the app first
 test-hardware:
-    cargo test -- --ignored --nocapture --test-threads=1 --skip live_board --skip live_headers --skip live_compare --skip live_worker --skip live_headset
+    cargo test -- --ignored --nocapture --test-threads=1 --skip live_board --skip live_headers --skip live_compare --skip live_worker --skip live_headset --skip live_mouse --skip live_keyboard
 
 # Test the real motherboard fans; needs `just motherboard-fans`, so quit the app first
 test-motherboard-fans:
@@ -36,6 +36,23 @@ test-motherboard-lights:
 # Test the headset's lights; needs `just headset-lights`, so quit the app first
 test-headset:
     cargo test live_headset -- --ignored --nocapture
+
+# Test a G502's lights; quit the app first
+test-mouse-lights:
+    cargo test live_mouse_lights -- --ignored --nocapture
+
+# Test storing buttons on a G502; changes the last one and puts it back, so quit the app first
+test-mouse-buttons:
+    cargo test live_mouse_buttons -- --ignored --nocapture
+
+# Test a K2 Max's lights on its cable; quit the app first
+test-keyboard-lights:
+    cargo test live_keyboard_lights -- --ignored --nocapture
+    cargo test live_keyboard_worker -- --ignored --nocapture
+
+# Test setting keys on a K2 Max; changes Fn and the last one and puts it back, so quit the app first
+test-keyboard-keys:
+    cargo test live_keyboard_keys -- --ignored --nocapture
 
 # Send the same light round every fan, to compare the motherboard's with NZXT's by eye; quit the app first
 test-compare-fans:
@@ -50,7 +67,7 @@ test-app:
 test-lights:
     cargo test live_lights -- --ignored --nocapture
 
-# Render a page to a PNG without a window: cooling, lighting, effects, effect-settings, header or display
+# Render a page to a PNG without a window: cooling, lighting, effects, effect-settings, header, mouse, mouse-key, keyboard, keyboard-fn or display
 snap scene="cooling" out="target/snap.png":
     cargo run -- --snap {{quote(out)}} --scene {{quote(scene)}}
 
@@ -81,6 +98,22 @@ headset-lights:
 # Undo `headset-lights`; asks for your password
 remove-headset-lights:
     ./headset-lights.sh --remove
+
+# Allow control of Logitech G502 mice; asks for your password
+mouse:
+    ./mouse.sh
+
+# Undo `mouse`; asks for your password
+remove-mouse:
+    ./mouse.sh --remove
+
+# Allow control of a Keychron K2 Max; asks for your password
+keyboard:
+    ./keyboard.sh
+
+# Undo `keyboard`; asks for your password
+remove-keyboard:
+    ./keyboard.sh --remove
 
 # Undo `motherboard-fans`; asks for your password
 remove-motherboard-fans:

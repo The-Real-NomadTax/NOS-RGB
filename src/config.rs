@@ -230,6 +230,16 @@ impl Config {
         Ok(Self::dir()?.join("config.json"))
     }
 
+    /// Where copies of a mouse's old buttons are kept.
+    pub fn mouse_dir() -> io::Result<PathBuf> {
+        Ok(Self::dir()?.join("mouse"))
+    }
+
+    /// The same for a keyboard's old keys, and its own lighting.
+    pub fn keyboard_dir() -> io::Result<PathBuf> {
+        Ok(Self::dir()?.join("keyboard"))
+    }
+
     /// Where added effects are kept.
     pub fn effects_dir() -> io::Result<PathBuf> {
         Ok(Self::dir()?.join("effects"))

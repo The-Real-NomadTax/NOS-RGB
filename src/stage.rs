@@ -3,7 +3,7 @@
 
 use std::io;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::effects::{Place, Rgb, Show};
@@ -32,6 +32,9 @@ pub trait Driver: Send + 'static {
     fn settled(&self) -> bool {
         true
     }
+
+    /// Called when the app quits.
+    fn release(&mut self) {}
 }
 
 /// One light and where its LEDs are on the effect's canvas.
@@ -44,18 +47,20 @@ pub struct Layout {
 enum News {
     Play(u8, Show),
     Arrange(Layout),
+    Quit,
 }
 
 /// Dropping it ends the thread and leaves the lights as they are.
 pub struct Stage {
     tx: Sender<News>,
+    thread: JoinHandle<()>,
 }
 
 impl Stage {
     /// `failed` is called if the device stops taking colors, which ends the thread.
     pub fn start(driver: impl Driver, layouts: Vec<Layout>, failed: impl FnOnce(io::Error) + Send + 'static) -> Stage {
         let (tx, rx) = mpsc::channel();
-        thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("lights".into())
             .spawn(move || {
                 if let Err(e) = run(driver, layouts, &rx) {
@@ -63,11 +68,17 @@ impl Stage {
                 }
             })
             .expect("can start a thread");
-        Stage { tx }
+        Stage { tx, thread }
     }
 
     pub fn play(&self, light: u8, show: Show) {
         let _ = self.tx.send(News::Play(light, show));
+    }
+
+    /// Lets the device go back to its own lighting, if it wants to, and waits for that.
+    pub fn quit(self) {
+        let _ = self.tx.send(News::Quit);
+        let _ = self.thread.join();
     }
 
     /// Changes where a light's LEDs are, and how many it has.
@@ -108,6 +119,10 @@ fn run(mut driver: impl Driver, layouts: Vec<Layout>, rx: &Receiver<News>) -> io
             let light = match &news {
                 News::Play(light, _) => *light,
                 News::Arrange(layout) => layout.light,
+                News::Quit => {
+                    driver.release();
+                    return Ok(());
+                }
             };
             let Some(part) = parts.iter_mut().find(|p| p.layout.light == light) else { continue };
             match news {
@@ -116,6 +131,7 @@ fn run(mut driver: impl Driver, layouts: Vec<Layout>, rx: &Receiver<News>) -> io
                     part.layout = layout;
                     part.sent = None;
                 }
+                News::Quit => unreachable!("handled above"),
             }
         }
 

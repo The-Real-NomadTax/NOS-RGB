@@ -15,7 +15,9 @@ use crate::autostart;
 use crate::config::{BOARD_FULL, BOARD_POINTS, Config, Cooling, POINTS, Profile, Screen, Source};
 use crate::effects::{self, Library, Light, Rgb, Show};
 use crate::hw::board::Fan;
+use crate::hw::keyboard::{self, Code, GLOWS, Glow};
 use crate::hw::kraken::{Channel, Panel};
+use crate::hw::mouse::{self, Action, Buttons, LEFT_CLICK};
 use crate::hw::mystic::MAX_LEDS;
 use crate::worker::{Cmd, Snapshot};
 
@@ -23,16 +25,32 @@ use crate::worker::{Cmd, Snapshot};
 pub enum Tab {
     Cooling,
     Lighting,
+    Mouse,
+    Keyboard,
     Display,
 }
 
-const TABS: [(Tab, &str); 3] = [(Tab::Cooling, "Cooling"), (Tab::Lighting, "Lighting"), (Tab::Display, "Display")];
+const TABS: [(Tab, &str); 5] = [
+    (Tab::Cooling, "Cooling"), (Tab::Lighting, "Lighting"), (Tab::Mouse, "Mouse"), (Tab::Keyboard, "Keyboard"), (Tab::Display, "Display"),
+];
 const STARTUP: &str = "Open in tray on startup";
 const SPEEDS: [&str; 5] = ["Slowest", "Slow", "Normal", "Fast", "Fastest"];
 /// Colors shown on a line.
 const SWATCHES: usize = 12;
 /// The key of the list of effects, for `State::open`.
 pub const EFFECT: &str = "effect";
+/// The same for what a mouse button or key does.
+pub const ACTION: &str = "action";
+const KINDS: [&str; 5] = ["Mouse", "Key", "Media", "DPI and more", "Off"];
+/// The same for keys. The first is only there with Fn held.
+const KEY_KINDS: [&str; 6] = ["Same", "Key", "Media", "Mouse", "Special", "Off"];
+/// The widest a key gets in the keyboard's picture, with the gap next to it.
+const WIDEST_KEY: f32 = 72.0;
+/// What is next to the picture in the window.
+const AROUND_KEYS: f32 = 86.0;
+/// The card next to the one for a key.
+const GLOW_CARD: f32 = 372.0;
+const KEY_GAP: f32 = 5.0;
 const PICTURES: [&str; 6] = ["gif", "png", "jpg", "jpeg", "webp", "bmp"];
 const PALETTE: [&str; 9] =
     ["#ff0000", "#ff6a00", "#ffd000", "#00ff40", "#00d5ff", "#0050ff", "#7c3aed", "#ff00a0", "#ffffff"];
@@ -49,6 +67,18 @@ pub struct State {
     zone: Option<String>,
     /// The color being edited: which of the effect's settings holds it, and its place in there.
     color: (usize, usize),
+    /// The mouse button being edited, and whether that is for when G-Shift is held.
+    button: usize,
+    shifted: bool,
+    /// The key being edited, and whether that is for when Fn is held.
+    key: usize,
+    with_fn: bool,
+    /// The side of the keyboard's switch being edited, if not the one it is on.
+    windows: Option<bool>,
+    /// The color of the keyboard's own lighting, for its picker.
+    glow: Hsv,
+    /// The kind of action picked for a button or key, until one of that kind is.
+    kind: Option<usize>,
     /// The key of the list that is open.
     pub open: Option<String>,
     /// The picker's own color, which keeps its hue through grays and black.
@@ -75,6 +105,13 @@ impl State {
             tab: Tab::Cooling,
             zone: None,
             color: (0, 0),
+            button: 0,
+            shifted: false,
+            key: 0,
+            with_fn: false,
+            windows: None,
+            glow: Hsv::default(),
+            kind: None,
             open: None,
             picked: Hsv::default(),
             preview: None,
@@ -94,6 +131,12 @@ impl State {
         if !same {
             self.preview =
                 snap.preview.as_ref().map(|img| Pixels::from_rgba(img.width(), img.height(), img.as_raw().clone()));
+        }
+        // While its page is open, the picker may be ahead of the keyboard.
+        if let Some(seen) = &snap.keyboard
+            && (self.snap.keyboard.is_none() || self.tab != Tab::Keyboard)
+        {
+            self.glow = hsv(seen.glow.rgb());
         }
         let first = self.snap.zones.is_empty() && !snap.zones.is_empty();
         self.snap = snap;
@@ -244,6 +287,50 @@ impl State {
         }
     }
 
+    /// Makes the chosen mouse button do something else.
+    fn assign(&mut self, action: Action) {
+        self.kind = None;
+        let (button, shifted) = (self.button, self.shifted);
+        if let Some((_, Some(buttons))) = &mut self.snap.mouse
+            && let Some((_, actions)) = buttons.buttons.get_mut(button)
+        {
+            actions[usize::from(shifted)] = action; // Until the mouse confirms it.
+            self.send(Cmd::Buttons(vec![(shifted, button, action)]));
+        }
+    }
+
+    /// The layer of keys being edited.
+    fn layer(&self) -> usize {
+        let on_windows = self.snap.keyboard.as_ref().is_none_or(|k| k.windows);
+        keyboard::layer(self.windows.unwrap_or(on_windows), self.with_fn)
+    }
+
+    /// Makes the chosen key do something else.
+    fn assign_key(&mut self, code: Code) {
+        self.kind = None;
+        let (layer, key) = (self.layer(), self.key);
+        if let Some(old) = self.snap.keyboard.as_mut().and_then(|k| k.codes.get_mut(layer)?.get_mut(key)) {
+            *old = code; // Until the keyboard confirms it.
+            self.send(Cmd::Keys(vec![(layer, key, code)]));
+        }
+    }
+
+    fn edit_glow(&mut self, done: bool, edit: impl FnOnce(&mut Glow)) {
+        if let Some(seen) = &mut self.snap.keyboard {
+            edit(&mut seen.glow);
+            let glow = seen.glow;
+            self.send(Cmd::Glow(glow, done));
+        }
+    }
+
+    /// Stops the app's effect on the keyboard, so that its own lighting shows.
+    fn release_keyboard(&mut self) {
+        self.config.lights.retain(|id, _| !id.starts_with("keyboard"));
+        self.send(Cmd::Release("keyboard"));
+        self.save();
+        self.sync_picker();
+    }
+
     fn set_screen(&mut self, screen: Screen) {
         self.config.screen = Some(screen.clone());
         self.send(Cmd::Screen(screen));
@@ -299,22 +386,31 @@ pub fn kit() -> Kit {
     Kit::from_palette(PaletteSeed { bg: c("#0d0d12"), fg: c("#f2f2f7"), accent: c("#8b5cf6") })
 }
 
-pub fn view(s: &State, _: &mut Cx<State>) -> El {
+pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     let k = kit();
     let mut layer = Vec::new();
 
     let page = match s.tab {
         Tab::Cooling => cooling_page(s, &k),
         Tab::Lighting => lighting_page(s, &k, &mut layer),
+        Tab::Mouse => mouse_page(s, &k, &mut layer),
+        Tab::Keyboard => keyboard_page(s, &k, &mut layer, cx.window_width()),
         Tab::Display => display_page(s, &k),
     };
     let nav = SegmentedControl::new(&TABS.map(|t| t.1), TABS.iter().position(|t| t.0 == s.tab))
         .key("tabs")
         .label("Section")
         .as_tabs()
+        .fit()
         .on_pick(|s: &mut State, i, _| {
             s.tab = TABS[i].0;
             s.open = None;
+            s.kind = None;
+            match s.tab {
+                Tab::Mouse => s.send(Cmd::ReadButtons),
+                Tab::Keyboard => s.send(Cmd::ReadKeys),
+                _ => {}
+            }
         })
         .build(&k);
 
@@ -583,7 +679,7 @@ fn lighting_page(s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
         );
     }
 
-    for problem in [&s.snap.gpu_error, &s.snap.headers_error, &s.snap.headset_error].into_iter().flatten() {
+    for problem in [&s.snap.gpu_error, &s.snap.headers_error, &s.snap.headset_error, &s.snap.mouse_error, &s.snap.keyboard_error].into_iter().flatten() {
         zones = zones.child(note(problem.as_str(), k));
     }
 
@@ -614,6 +710,12 @@ fn lighting_page(s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
             if let Some((p, _, _)) = slots.first() {
                 let label = if slots.len() == 1 { effect.document.parameters[*p].label() } else { "" };
                 editor = editor.child(setting(label, picker(s.picked, State::pick_color, k), k));
+            }
+            if s.targets().iter().any(|id| id.starts_with("mouse")) {
+                editor = editor.child(note("A wireless mouse turns its lights off when you leave it alone for a while, to save its battery.", k));
+            }
+            if s.targets().iter().any(|id| id.starts_with("keyboard")) {
+                editor = editor.child(note("The keyboard has one brightness for all its keys. Where an effect fades, each key is either lit or dark.", k));
             }
             if Show::new(effect, &light).is_ok_and(|show| show.animated()) {
                 let speeds = SegmentedControl::new(&SPEEDS, Some(usize::from(light.speed.min(4)))).key("speed").label("Speed").fit()
@@ -777,6 +879,334 @@ fn dropdown(
             }
         })
         .build(k, layer)
+}
+
+fn mouse_page(s: &State, k: &Kit, layer: &mut Vec<El>) -> El {
+    let lone = |copy: &str| card("mouse", k).w_full().child(note(copy, k));
+    let Some((model, buttons)) = &s.snap.mouse else {
+        return lone(s.snap.mouse_error.as_deref().unwrap_or("No Logitech G502 found. If it is wireless, move it to wake it up."));
+    };
+    let Some(buttons) = buttons else { return lone("This mouse can't store what its buttons do in a way this app knows.") };
+    let layer_now = usize::from(s.shifted && buttons.has_shift);
+    let nothing = if layer_now == 1 { "Not set" } else { "Off" };
+
+    let mut list = card("buttons", k).w(290.0).gap(4.0).child(heading(model, k));
+    for (i, (name, actions)) in buttons.buttons.iter().enumerate() {
+        let chosen = s.button == i;
+        let action = if actions[layer_now] == Action::Off { nothing.to_owned() } else { actions[layer_now].name() };
+        list = list.child(
+            row().key(format!("button-{i}")).role("radio").checked(chosen).label(name.clone()).focusable(true)
+                .w_full().px(10.0).py(8.0).gap(10.0).items_center().justify_between().radius(8.0).cursor(Cursor::Pointer)
+                .fill(if chosen { k.c.layer_03 } else { k.c.layer_01 })
+                .hover(k.c.hover)
+                .on_press(move |s: &mut State| {
+                    s.button = i;
+                    s.kind = None;
+                })
+                .child(text(name.clone()).font(k.ty.ui_medium).color(k.c.text_base))
+                .child(text(action).font(k.ty.small).color(k.c.text_muted).truncate()),
+        );
+    }
+
+    let mut editor = card("button-editor", k).grow(1.0).min_w(0.0);
+    if buttons.has_shift {
+        let layers = SegmentedControl::new(&["Alone", "With G-Shift held"], Some(layer_now)).key("layer").label("When pressed").fit()
+            .on_pick(|s: &mut State, i, _| {
+                s.shifted = i == 1;
+                s.kind = None;
+            })
+            .build(k);
+        editor = editor.child(setting("When pressed", layers, k));
+        let reachable = buttons.buttons.iter().any(|(_, a)| a[0] == Action::Special(mouse::SHIFT));
+        if layer_now == 1 && !reachable {
+            editor = editor.child(note("No button is G-Shift yet. To use this, set one to \"G-Shift (hold)\" under \"Alone\".", k));
+        }
+    }
+    if let Some((name, actions)) = buttons.buttons.get(s.button) {
+        let action = actions[layer_now];
+        let left_clicks = buttons.buttons.iter().filter(|(_, a)| a[0] == LEFT_CLICK).count();
+        if layer_now == 0 && action == LEFT_CLICK && left_clicks == 1 {
+            editor = editor.child(heading(name, k))
+                .child(note("This is the only left click, so it stays. Set another button to left click first to change this one.", k));
+        } else {
+            editor = action_editor(s, k, layer, editor.child(heading(name, k)), action);
+        }
+    }
+    if let Some(problem) = &s.snap.buttons_error {
+        editor = editor.child(Callout::danger().description(problem.as_str()).build(k).key("buttons-error"));
+    }
+    editor = editor.child(note(
+        "Saved on the mouse itself, so buttons work without this app and on other computers. Keys are named as on a US keyboard.",
+        k,
+    ));
+    if buttons.restorable {
+        let restore = Button::new("Restore old buttons").on_press(|s: &mut State| {
+            s.kind = None;
+            s.send(Cmd::RestoreButtons);
+        });
+        editor = editor.child(row().gap(12.0).items_center().child(restore.build(k).key("restore")))
+            .child(note("Puts every button back to what it did before you first changed one here.", k));
+    }
+    row().key("mouse").w_full().gap(16.0).child(list).child(editor)
+}
+
+/// The controls for what one mouse button does.
+fn action_editor(s: &State, k: &Kit, layer: &mut Vec<El>, mut editor: El, action: Action) -> El {
+    let current = match action {
+        Action::Mouse(_) => Some(0),
+        Action::Key { .. } => Some(1),
+        Action::Media(_) => Some(2),
+        Action::Special(_) => Some(3),
+        Action::Off => Some(4),
+        Action::Other(_) => None,
+    };
+    let kind = s.kind.or(current);
+    let kinds = SegmentedControl::new(&KINDS, kind).key("kind").label("Does").fit()
+        .on_pick(|s: &mut State, i, _| {
+            if i == KINDS.len() - 1 { s.assign(Action::Off) } else { s.kind = Some(i) }
+        })
+        .build(k);
+    editor = editor.child(setting("Does", kinds, k));
+
+    fn choices<T: Copy>(all: &[(T, &str)], make: fn(T) -> Action) -> Vec<(Action, String)> {
+        all.iter().map(|(value, name)| (make(*value), (*name).to_owned())).collect()
+    }
+    let held = match action {
+        Action::Key { modifiers, .. } if kind == current => modifiers,
+        _ => 0,
+    };
+    let (label, mut options) = match kind {
+        Some(0) => ("Button", choices(&mouse::MOUSE, Action::Mouse)),
+        Some(1) => ("Key", mouse::keys().into_iter().map(|(key, name)| (Action::Key { modifiers: held, key }, name)).collect()),
+        Some(2) => ("Media key", choices(&mouse::MEDIA, Action::Media)),
+        Some(3) => ("Function", choices(&mouse::SPECIAL, Action::Special)),
+        Some(_) => return editor,
+        None => return editor.child(note(format!("{} that this app can't make. Picking anything here replaces it.", action.name()), k)),
+    };
+    // Something set by another program is listed too, so that it shows.
+    let modifiers_only = matches!(action, Action::Key { key: 0, .. });
+    if kind == current && !modifiers_only && options.iter().all(|(a, _)| *a != action) {
+        options.push((action, action.name()));
+    }
+    let chosen = options.iter().position(|(a, _)| *a == action);
+    let (actions, names): (Vec<Action>, Vec<String>) = options.into_iter().unzip();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    editor = editor.child(setting(label, dropdown(s, k, layer, ACTION, label, &names, chosen, move |s, i| s.assign(actions[i])), k));
+
+    if kind == Some(1) {
+        let key = match action {
+            Action::Key { key, .. } if kind == current => key,
+            _ => 0,
+        };
+        let mut switches = row().gap(18.0).items_center();
+        for (bits, name) in mouse::MODIFIERS {
+            let on = held & bits != 0;
+            switches = switches.child(
+                Switch::new(on).key(format!("held-{name}")).label(name)
+                    .on_toggle(move |s: &mut State| {
+                        let modifiers = if on { held & !bits } else { held | bits & mouse::LEFT_MODIFIERS };
+                        s.assign(if (modifiers, key) == (0, 0) { Action::Off } else { Action::Key { modifiers, key } });
+                        s.kind = Some(1);
+                    })
+                    .build(k),
+            );
+        }
+        editor = editor.child(setting("Held with it", switches, k));
+    }
+    editor
+}
+
+fn keyboard_page(s: &State, k: &Kit, layer: &mut Vec<El>, window: f32) -> El {
+    let Some(seen) = &s.snap.keyboard else {
+        let copy = s.snap.keyboard_error.as_deref().unwrap_or("No Keychron K2 Max found. Connect it with its cable and slide the switch on its side to Cable.");
+        return card("keyboard", k).w_full().child(note(copy, k));
+    };
+    let layer_now = s.layer();
+    let windows = layer_now >= keyboard::layer(true, false);
+    let codes = seen.codes.get(layer_now).map_or(&[][..], Vec::as_slice);
+    let below = seen.codes.get(keyboard::layer(windows, false)).map_or(&[][..], Vec::as_slice);
+
+    let side = SegmentedControl::new(&["Win/Android", "Mac/iOS"], Some(usize::from(!windows))).key("side").label("Switch on").fit()
+        .on_pick(|s: &mut State, i, _| {
+            s.windows = Some(i == 0);
+            s.kind = None;
+        })
+        .build(k);
+    let held = SegmentedControl::new(&["Alone", "With Fn held"], Some(usize::from(s.with_fn))).key("layer").label("When pressed").fit()
+        .on_pick(|s: &mut State, i, _| {
+            s.with_fn = i == 1;
+            s.kind = None;
+        })
+        .build(k);
+    let head = row().w_full().gap(12.0).items_center()
+        .child(heading(keyboard::MODEL, k).grow(1.0))
+        .child(text("Switch on").font(k.ty.ui).color(k.c.text_muted)).child(side)
+        .child(held);
+
+    let keys = keyboard::keys();
+    let unit = ((window - AROUND_KEYS + KEY_GAP) / 16.0).min(WIDEST_KEY);
+    let mut picture = col().key("keys").gap(KEY_GAP);
+    for same_row in keys.iter().enumerate().collect::<Vec<_>>().chunk_by(|a, b| a.1.row == b.1.row) {
+        let mut line = row().gap(KEY_GAP);
+        for (i, key) in same_row {
+            let i = *i;
+            let chosen = s.key == i;
+            let code = codes.get(i).copied().unwrap_or(keyboard::OFF);
+            // Keys Fn doesn't change show what they do anyway, but faintly.
+            let (shown, color) = match code {
+                keyboard::SAME => (below.get(i).copied().unwrap_or(keyboard::OFF).short(), k.c.text_faint),
+                code => (code.short(), k.c.text_base),
+            };
+            line = line.child(
+                row().key(format!("key-{i}")).role("radio").checked(chosen).label(format!("{} key", key.name)).focusable(true)
+                    .size(key.width * unit - KEY_GAP, 40.0).px(3.0).center().radius(7.0).cursor(Cursor::Pointer)
+                    .fill(if chosen { k.c.layer_03 } else { k.c.layer_02 })
+                    .border(if chosen { 2.0 } else { 1.0 }, if chosen { k.c.text_accent } else { k.c.border_muted })
+                    .hover(k.c.hover)
+                    .on_press(move |s: &mut State| {
+                        s.key = i;
+                        s.kind = None;
+                    })
+                    .child(text(shown).font(k.ty.small).color(color).truncate()),
+            );
+        }
+        picture = picture.child(line);
+    }
+    let picture = card("keyboard-picture", k).w_full().child(head).child(picture);
+
+    let mut editor = card("key-editor", k).grow(1.0).min_w(0.0);
+    if s.with_fn && !below.iter().any(|c| *c == keyboard::special(layer_now)[0].0) {
+        editor = editor.child(note("No key is Fn on this side of the switch. To use this, set one to \"Fn (hold)\" under \"Alone\".", k));
+    }
+    if let (Some(key), Some(code)) = (keys.get(s.key), codes.get(s.key)) {
+        editor = key_editor(s, k, layer, editor.child(heading(&format!("{} key", key.name), k)), *code);
+    }
+    if let Some(problem) = &s.snap.keys_error {
+        editor = editor.child(Callout::danger().description(problem.as_str()).build(k).key("keys-error"));
+    }
+    editor = editor.child(note(
+        "Saved on the keyboard itself, so keys work without this app, over 2.4 GHz and Bluetooth, and on other computers. Keys are named as on a US keyboard.",
+        k,
+    ));
+    if seen.restorable {
+        let restore = Button::new("Restore old keys").on_press(|s: &mut State| {
+            s.kind = None;
+            s.send(Cmd::RestoreKeys);
+        });
+        editor = editor.child(row().child(restore.build(k).key("restore-keys")))
+            .child(note("Puts every key back to what it did before you first changed one here, on both sides of the switch.", k));
+    }
+
+    let lower = row().w_full().gap(16.0).child(editor).child(glow_card(s, k, layer, seen));
+    col().key("keyboard").w_full().gap(16.0).child(picture).child(lower)
+}
+
+/// The controls for what one key does.
+fn key_editor(s: &State, k: &Kit, layer: &mut Vec<El>, mut editor: El, code: Code) -> El {
+    let named = |all: &[(Code, &str)]| -> Vec<(Code, String)> { all.iter().map(|(c, name)| (*c, (*name).to_owned())).collect() };
+    let is_in = |all: &[(Code, &str)]| all.iter().any(|(c, _)| *c == code);
+    let current = match code {
+        keyboard::SAME => 0,
+        keyboard::OFF => 5,
+        _ if is_in(&keyboard::MEDIA) => 2,
+        _ if is_in(&keyboard::MOUSE) => 3,
+        _ if code.parts().is_some() => 1,
+        _ => 4,
+    };
+    let kind = s.kind.unwrap_or(current);
+    let first = usize::from(!s.with_fn);
+    let kinds = SegmentedControl::new(&KEY_KINDS[first..], kind.checked_sub(first)).key("kind").label("Does").fit()
+        .on_pick(move |s: &mut State, i, _| match i + first {
+            0 => s.assign_key(keyboard::SAME),
+            5 => s.assign_key(keyboard::OFF),
+            kind => s.kind = Some(kind),
+        })
+        .build(k);
+    editor = editor.child(row().child(kinds));
+
+    let (held, key) = code.parts().filter(|_| kind == current).unwrap_or((0, 0));
+    let (label, mut options) = match kind {
+        1 => ("Key", keyboard::key_choices().into_iter().map(|(key, name)| (Code::of(held, key), name)).collect()),
+        2 => ("Media key", named(&keyboard::MEDIA)),
+        3 => ("Button", named(&keyboard::MOUSE)),
+        4 => ("Function", keyboard::special(s.layer())),
+        0 => return editor.child(note("Does the same as without Fn.", k)),
+        _ => return editor,
+    };
+    // Something set by another program is listed too, so that it shows.
+    let modifiers_only = kind == 1 && key == 0;
+    if kind == current && !modifiers_only && options.iter().all(|(c, _)| *c != code) {
+        options.push((code, code.name()));
+    }
+    let chosen = options.iter().position(|(c, _)| *c == code).filter(|_| !modifiers_only);
+    let (codes, names): (Vec<Code>, Vec<String>) = options.into_iter().unzip();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    editor = editor.child(setting(label, dropdown(s, k, layer, ACTION, label, &names, chosen, move |s, i| s.assign_key(codes[i])), k));
+
+    if kind == 1 {
+        let mut switches = row().gap(18.0).items_center();
+        for (bits, name) in mouse::MODIFIERS {
+            let on = held & bits != 0;
+            switches = switches.child(
+                Switch::new(on).key(format!("held-{name}")).label(name)
+                    .on_toggle(move |s: &mut State| {
+                        s.assign_key(Code::of(held ^ (bits & mouse::LEFT_MODIFIERS), key));
+                        s.kind = Some(1);
+                    })
+                    .build(k),
+            );
+        }
+        editor = editor.child(setting("Held with it", switches, k));
+    }
+    editor
+}
+
+/// The lighting the keyboard plays by itself.
+fn glow_card(s: &State, k: &Kit, layer: &mut Vec<El>, seen: &keyboard::Seen) -> El {
+    let glow = seen.glow;
+    let mut out = card("glow", k).w(GLOW_CARD).child(heading("Lighting on its own", k)).child(note(
+        "Saved on the keyboard, for when this app isn't playing an effect on it: over 2.4 GHz and Bluetooth, and with the app closed.",
+        k,
+    ));
+    if !seen.each_key {
+        out = out.child(note(format!("Effects from the Lighting page need firmware 1.1 or newer. This keyboard has {}.", seen.firmware), k));
+    }
+    if seen.playing {
+        out = out.child(
+            row().gap(12.0).items_center()
+                .child(note("An effect from the Lighting page is playing now.", k).grow(1.0).min_w(0.0))
+                .child(Button::new("Use this instead").on_press(State::release_keyboard).build(k).key("glow-now")),
+        );
+    }
+    let chosen = usize::from(glow.effect);
+    let names = GLOWS.map(|g| g.0);
+    let effects = dropdown(s, k, layer, "glow", "Keyboard effect", &names, (chosen < GLOWS.len()).then_some(chosen), |s, i| {
+        s.edit_glow(true, |g| g.effect = i as u8);
+    });
+    out = out.child(setting("Effect", effects, k));
+    let Some((_, has_speed, has_color)) = GLOWS.get(chosen) else {
+        return out.child(note("It shows colors made in another program, such as Keychron Launcher. Picking an effect here replaces them.", k));
+    };
+    if chosen == 0 {
+        return out;
+    }
+    let percent = |v: u8| (f32::from(v) / 2.55).round() as u8;
+    let value = |percent: u8| (f32::from(percent) * 2.55).round() as u8;
+    out = out.child(duty_slider(k, "glow-brightness".into(), "Brightness", percent(glow.brightness), 20, move |s, v, done| {
+        s.edit_glow(done, |g| g.brightness = value(v));
+    }));
+    if *has_speed {
+        out = out.child(duty_slider(k, "glow-speed".into(), "Speed", percent(glow.speed), 0, move |s, v, done| {
+            s.edit_glow(done, |g| g.speed = value(v));
+        }));
+    }
+    if *has_color {
+        out = out.child(picker(s.glow, |s, color, done| {
+            s.glow = color;
+            s.edit_glow(done, |g| g.set_rgb(color.to_srgb8()));
+        }, k));
+    }
+    out
 }
 
 fn picker(color: Hsv, set: fn(&mut State, Hsv, bool), k: &Kit) -> El {
@@ -971,6 +1401,69 @@ mod tests {
     }
 
     #[test]
+    fn mouse_buttons_can_be_set_to_keys_with_others_held() {
+        let mut ui = ui_with(Tab::Mouse, |s| demo_mouse(s, 0));
+        let sent = |ui: &Ui| -> Vec<mouse::Change> {
+            ui.sent().into_iter().flat_map(|c| if let Cmd::Buttons(changes) = c { changes } else { panic!("only buttons") }).collect()
+        };
+        assert!(!ui.rt.accessibility_json().to_string().contains("Held with it"), "the only left click stays");
+
+        ui.click("DPI down");
+        ui.click("Key");
+        assert_eq!(sent(&ui), [], "nothing changes until a key is picked");
+        ui.click("Ctrl");
+        ui.click("Alt");
+        let key = |modifiers| Action::Key { modifiers, key: 0 };
+        assert_eq!(sent(&ui), [(false, 10, key(1)), (false, 10, key(5))]);
+
+        ui.click("With G-Shift held");
+        ui.click("Wheel press");
+        ui.click("Off");
+        assert_eq!(sent(&ui), [(true, 2, Action::Off)]);
+    }
+
+    #[test]
+    fn keys_can_be_set_alone_and_with_fn() {
+        let mut ui = ui_with(Tab::Keyboard, |s| demo_keyboard(s, 31, false));
+        let sent = |ui: &Ui| -> Vec<keyboard::Change> {
+            ui.sent().into_iter().flat_map(|c| if let Cmd::Keys(changes) = c { changes } else { panic!("only keys") }).collect()
+        };
+        ui.click("A key");
+        ui.click("Ctrl");
+        ui.click("Media");
+        assert_eq!(sent(&ui), [(2, 47, Code(0x104))], "nothing else changes until a media key is picked");
+
+        ui.click("With Fn held");
+        ui.click("F1 key");
+        ui.click("Same");
+        ui.click("Mac/iOS");
+        ui.click("Light key");
+        ui.click("Off");
+        assert_eq!(sent(&ui), [(3, 1, keyboard::SAME), (1, 15, keyboard::OFF)]);
+    }
+
+    #[test]
+    fn the_keyboards_own_lighting_can_be_set_and_shown() {
+        let mut ui = ui_with(Tab::Keyboard, |s| {
+            demo_keyboard(s, 0, false);
+            s.config.lights.insert("keyboard:0".into(), Light::default());
+        });
+        ui.click("Keyboard effect");
+        ui.click("Spiral band");
+        assert!(matches!(ui.sent()[..], [Cmd::Glow(Glow { effect: 3, brightness: 191, .. }, true)]));
+        ui.click("Use this instead");
+        assert!(matches!(ui.sent()[..], [Cmd::Release("keyboard")]));
+        assert!(!ui.rt.state.config.lights.contains_key("keyboard:0"));
+    }
+
+    #[test]
+    fn opening_the_mouse_page_reads_its_buttons() {
+        let mut ui = ui(Tab::Cooling);
+        ui.click("Mouse");
+        assert!(matches!(&ui.sent()[..], [Cmd::ReadButtons]));
+    }
+
+    #[test]
     fn motherboard_fans_can_be_taken_over_and_given_back() {
         let mut ui = ui(Tab::Cooling);
         ui.click_in("System Fan 1 profile", "High");
@@ -1021,7 +1514,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let all = effect(&mut ui, "Breathing");
-        assert_eq!(all.len(), 8);
+        assert_eq!(all.len(), 10);
         assert!(all.iter().all(|(_, e)| e == "org.conjurergb.breathing"));
 
         ui.click("Fan group 1");
@@ -1112,6 +1605,8 @@ pub fn demo(s: &mut State) {
             zone("board:0", "ARGB header 1", "JARGB_V2_1"),
             zone("board:3", "ARGB fan header", "JAF_1"),
             zone("headset:0", "Headset", "Alienware AW520H"),
+            zone("mouse:0", "Mouse", "Logitech G502 X PLUS"),
+            zone("keyboard:0", "Keyboard", keyboard::MODEL),
         ],
         preview: Some(Arc::new(temperatures(&readings, s.config.accent))),
         ..Snapshot::default()
@@ -1123,6 +1618,55 @@ pub fn demo(s: &mut State) {
     s.config.lights.insert("controller:0".into(), Light::one_color([0, 213, 255]));
     s.config.screen = Some(Screen::Temperatures);
     s.sync_picker();
+}
+
+/// A mouse with one of its buttons chosen, on top of `demo`.
+pub fn demo_mouse(s: &mut State, button: usize) {
+    use Action::{Key, Media, Mouse, Off, Special};
+    let buttons = [
+        ("Left button", LEFT_CLICK, Off),
+        ("Right button", Mouse(2), Off),
+        ("Wheel press", Mouse(4), Media(0xcd)),
+        ("Side back", Key { modifiers: 3, key: 0x06 }, Off),
+        ("Thumb button", Special(mouse::SHIFT), Off),
+        ("Side forward", Mouse(16), Off),
+        ("Wheel left", Special(1), Off),
+        ("Wheel right", Special(2), Off),
+        ("Behind the wheel", Action::Other([0, 2, 0, 0]), Off),
+        ("DPI up", Special(3), Off),
+        ("DPI down", Off, Off),
+    ];
+    let buttons = buttons.map(|(name, alone, shifted)| (name.to_owned(), [alone, shifted])).to_vec();
+    s.snap.mouse = Some(("G502 X PLUS", Some(Buttons { buttons, has_shift: true, restorable: true })));
+    s.button = button;
+}
+
+/// A keyboard with one of its keys chosen, on top of `demo`.
+pub fn demo_keyboard(s: &mut State, key: usize, with_fn: bool) {
+    let base: [u16; 84] = [
+        0x29, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x4c, 0x7821, //
+        0x35, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a, 0x4b, //
+        0x2b, 0x14, 0x1a, 0x08, 0x15, 0x17, 0x1c, 0x18, 0x0c, 0x12, 0x13, 0x2f, 0x30, 0x31, 0x4e, //
+        0x506, 0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33, 0x34, 0x28, 0x4a, //
+        0xe1, 0x1d, 0x1b, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xe5, 0x52, 0x4d, //
+        0xe0, 0xe3, 0xe2, 0x2c, 0xe6, 0x5223, 0xe4, 0x50, 0x51, 0x4f,
+    ];
+    let mut held = vec![keyboard::SAME; base.len()];
+    for (at, code) in [0xbe, 0xbd, 0x7e06, 0x7e07, 0x7828, 0x7827, 0xac, 0xae, 0xab, 0xa8, 0xaa, 0xa9].into_iter().enumerate() {
+        held[at + 1] = Code(code);
+    }
+    let base = base.map(Code).to_vec();
+    s.snap.keyboard = Some(keyboard::Seen {
+        firmware: "1.1.1".into(),
+        codes: vec![base.clone(), held.clone(), base, held],
+        windows: true,
+        restorable: true,
+        glow: Glow { effect: 2, brightness: 191, speed: 191, color: [180, 200] },
+        playing: true,
+        each_key: true,
+    });
+    s.glow = hsv(Glow { color: [180, 200], ..Glow::default() }.rgb());
+    (s.key, s.with_fn) = (key, with_fn);
 }
 
 /// A motherboard header with a moving effect, on top of `demo`.

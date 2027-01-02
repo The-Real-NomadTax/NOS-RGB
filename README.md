@@ -84,6 +84,45 @@ with `./headset-lights.sh --remove`.
 - Both sides show the same color. Moving effects change it up to 14 times a second.
 - The lights are off when the headset uses its 3.5 mm adapter.
 
+## Logitech G502 mice
+
+A G502 is on the Lighting page as "Mouse", and the Mouse page sets what its buttons do: a mouse button, a
+key with any of Ctrl, Shift, Alt and Super held, a media key, something the mouse does itself (like
+changing its DPI), or nothing. `./mouse.sh` adds a rule that lets you use it without root. Undo it with
+`./mouse.sh --remove`.
+
+- Only the G502 X PLUS was tested. The Proteus Core, Proteus Spectrum, HERO, LIGHTSPEED, X and X
+  LIGHTSPEED should work too, as the app asks the mouse what it can do. The Proteus Core, X and X
+  LIGHTSPEED have no lights the app can set.
+- Buttons are saved on the mouse, in the profile it is using, so they work without the app and on other
+  computers. "With G-Shift held" gives every button a second use while one set to "G-Shift (hold)" is down.
+- Before changing anything for the first time, the app copies the profile to `~/.config/nos-rgb/mouse`.
+  "Restore old buttons" puts the buttons back from there.
+- Macros, DPI values and switching profiles for each game aren't supported. Macros made by other programs
+  stay until you replace them.
+- On a wireless mouse, lights go out after the time set on the mouse (5 minutes on the X PLUS), and come
+  back when you use it. Lights, and moving effects most of all, use its battery.
+- When you quit the app, the mouse goes back to its own lighting.
+
+## Keychron K2 Max keyboards
+
+With its cable plugged in and the switch on its side on Cable, a K2 Max (US layout, RGB, USB `3434:0a20`)
+is on the Lighting page as "Keyboard". The Keyboard page sets what its keys do: a key with any of Ctrl,
+Shift, Alt and Super held, a media key, a mouse button, something the keyboard does itself, or nothing.
+`./keyboard.sh` adds a rule that lets you use it without root. Undo it with `./keyboard.sh --remove`.
+
+- It can't be set over 2.4 GHz or Bluetooth, as its firmware doesn't pass settings on from there. Keys and
+  the lighting under "Lighting on its own" are saved on the keyboard, so they stay when you go back to them.
+- Effects from the Lighting page light each key by itself, 20 times a second. They need firmware 1.1 or
+  newer, which [Keychron](https://www.keychron.com/pages/firmware-and-json-files-of-the-keychron-qmk-k-pro-and-k-max-series-keyboards)
+  has; updating clears the keyboard's settings. Keys and its own lighting work with older ones too.
+- The keyboard has one brightness for all its keys, so where an effect fades, each key is either lit or dark.
+- There is a set of keys for each side of the Mac and Windows switch, and for while Fn is held.
+- Before changing a key for the first time, the app copies them all to `~/.config/nos-rgb/keyboard`.
+  "Restore old keys" puts them back from there.
+- Making macros isn't supported. Ones made by other programs stay until you replace them.
+- When you quit the app, the keyboard goes back to its own lighting.
+
 ## Development
 
 The `justfile` has everything (`pacman -S just`):
@@ -95,11 +134,17 @@ just test-hardware          # drives the real cooler, LCD and lights
 just test-motherboard-fans  # drives the real motherboard fans
 just test-motherboard-lights  # drives the motherboard's RGB headers
 just test-headset           # drives the headset's lights
+just test-mouse-lights      # drives a G502's lights
+just test-mouse-buttons     # changes a G502's last button and puts it back
+just test-keyboard-lights   # drives a K2 Max's lights
+just test-keyboard-keys     # changes a K2 Max's last key with Fn and puts it back
 just test-compare-fans      # sends one light round every fan, to compare them by eye
 just test-lights            # plays effects on every light at once
 just snap lighting out.png  # render a page without a window
 ```
 
 Rune is pre-release, so `Cargo.toml` pins one revision. Protocol details come from the liquidctl
-and OpenRGB projects, and the headset's from recording what Alienware Command Center sends. The REXF reader and the effects in `assets/effects` come from ConjureRGB (MIT
+and OpenRGB projects, and the headset's from recording what Alienware Command Center sends. What G502 mice
+understand comes from the Solaar, libratbag and OpenRGB projects, and what the K2 Max does
+from its firmware's source ([Keychron's QMK](https://github.com/Keychron/qmk_firmware)). The REXF reader and the effects in `assets/effects` come from ConjureRGB (MIT
 and CC0); "Off" is our own. Inter is bundled under `assets/Inter-LICENSE.txt`.

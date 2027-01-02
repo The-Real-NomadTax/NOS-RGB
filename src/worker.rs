@@ -16,9 +16,12 @@ use crate::effects::{Library, Light, Rgb, Show};
 use crate::hw::board::{Board, Fan};
 use crate::hw::gpu::{self, Gpu};
 use crate::hw::headset::{self, Headset};
-use crate::hw::hid::Hid;
+use crate::hw::hid::{self, Hid};
+use crate::hw::hidpp::asleep;
+use crate::hw::keyboard::{self, Glow, Keyboard, Seen};
 use crate::hw::kraken::{self, Asset, Channel, Kraken, Panel, Status};
 use crate::hw::lights::{self, Accessory, Nzxt};
+use crate::hw::mouse::{Buttons, Change, Mouse};
 use crate::hw::mystic::{self, Mystic};
 use crate::hw::sensors::Sensors;
 use crate::lcd::{self, Media, Reading};
@@ -31,6 +34,8 @@ const CONTROLLER: &str = "controller";
 const GPU: &str = "gpu";
 const BOARD: &str = "board";
 const HEADSET: &str = "headset";
+const MOUSE: &str = "mouse";
+const KEYBOARD: &str = "keyboard";
 const TICK: Duration = Duration::from_secs(1);
 const RETRY: Duration = Duration::from_secs(5);
 /// Shortest time between temperature screen uploads.
@@ -45,6 +50,21 @@ pub enum Cmd {
     HeaderLeds(u8, u8),
     /// The effects to choose from, after one was added.
     Effects(Library),
+    /// Look at the mouse's buttons again, as its own keys or another program may have changed them.
+    ReadButtons,
+    Buttons(Vec<Change>),
+    /// Puts the mouse's buttons back to what they were before the app changed any.
+    RestoreButtons,
+    /// The same for the keyboard's keys.
+    ReadKeys,
+    Keys(Vec<keyboard::Change>),
+    RestoreKeys,
+    /// The lighting the keyboard plays by itself, and whether to save it there.
+    Glow(Glow, bool),
+    /// Stop playing on a device and leave it to its own lighting.
+    Release(&'static str),
+    /// Hands the lights back to devices that want that, answers, and ends the thread.
+    Quit(Sender<()>),
     /// A device's lights stopped working.
     Dark(&'static str, io::Error),
     Screen(Screen),
@@ -79,6 +99,17 @@ pub struct Snapshot {
     pub gpu_error: Option<String>,
     /// Why the headset's lights aren't among the zones.
     pub headset_error: Option<String>,
+    /// The mouse's model, and its buttons if they can be set.
+    pub mouse: Option<(&'static str, Option<Buttons>)>,
+    /// Why the mouse can't be used.
+    pub mouse_error: Option<String>,
+    /// Why the last change to its buttons failed.
+    pub buttons_error: Option<String>,
+    pub keyboard: Option<Seen>,
+    /// Why the keyboard can't be used.
+    pub keyboard_error: Option<String>,
+    /// Why the last change to it failed.
+    pub keys_error: Option<String>,
     /// What this app last put on the LCD.
     pub preview: Option<Arc<RgbaImage>>,
     /// Set while a file is being converted or uploaded.
@@ -114,6 +145,15 @@ struct Worker {
     headers_retry_at: Instant,
     gpu_retry_at: Instant,
     headset_retry_at: Instant,
+    mouse: Option<Mouse>,
+    mouse_retry_at: Instant,
+    /// What was plugged in when the mouse was last looked for.
+    nodes: Vec<PathBuf>,
+    /// Whether to look for the mouse once more, as what was just plugged in may not answer yet.
+    look_again: bool,
+    keyboard: Option<Keyboard>,
+    keyboard_retry_at: Instant,
+    quit: Option<Sender<()>>,
     /// Smoothed temperature the motherboard fans follow.
     heat: Option<f32>,
     snap: Snapshot,
@@ -153,6 +193,13 @@ impl Worker {
             headers_retry_at: Instant::now(),
             gpu_retry_at: Instant::now(),
             headset_retry_at: Instant::now(),
+            mouse: None,
+            mouse_retry_at: Instant::now(),
+            nodes: Vec::new(),
+            look_again: false,
+            keyboard: None,
+            keyboard_retry_at: Instant::now(),
+            quit: None,
             heat: None,
             snap: Snapshot::default(),
             load: 0,
@@ -168,6 +215,11 @@ impl Worker {
                 Ok(first) => {
                     // Dragging a slider queues many settings; only the newest of each matters.
                     self.apply(std::iter::once(first).chain(rx.try_iter()).collect());
+                    if let Some(done) = self.quit.take() {
+                        std::mem::take(&mut self.stages).into_values().for_each(Stage::quit);
+                        let _ = done.send(());
+                        return;
+                    }
                     self.publish();
                 }
                 Err(RecvTimeoutError::Timeout) => {
@@ -180,12 +232,18 @@ impl Worker {
                         self.headers_retry_at = Instant::now();
                         self.gpu_retry_at = Instant::now();
                         self.headset_retry_at = Instant::now();
+                        self.mouse = None;
+                        self.mouse_retry_at = Instant::now();
+                        self.keyboard = None;
+                        self.keyboard_retry_at = Instant::now();
                         self.retry_at = Instant::now();
                     }
                     self.connect();
                     self.connect_headers();
                     self.connect_gpu();
                     self.connect_headset();
+                    self.connect_mouse();
+                    self.connect_keyboard();
                     self.poll();
                     self.publish();
                     tick = Instant::now() + TICK;
@@ -337,6 +395,141 @@ impl Worker {
         }
     }
 
+    /// Opens the mouse. It changes its connection when its cable is plugged in, so it is looked for
+    /// again whenever something is plugged in or out.
+    fn connect_mouse(&mut self) {
+        let nodes = hid::all_nodes();
+        let changed = nodes != self.nodes;
+        let idle = self.mouse.is_some() && !self.look_again || Instant::now() < self.mouse_retry_at;
+        if !changed && idle {
+            return;
+        }
+        self.look_again = changed;
+        self.nodes = nodes;
+        self.mouse_retry_at = Instant::now() + RETRY;
+        let found = Mouse::open(Config::mouse_dir().ok());
+        if let Some(old) = &self.mouse
+            && old.check().is_ok()
+            && found.as_ref().is_ok_and(|new| new.as_ref().is_none_or(|new| new.same(old)))
+        {
+            return; // Still there, if maybe asleep.
+        }
+        self.forget_mouse();
+        self.snap.mouse_error = None;
+        let opened = found.and_then(|mouse| {
+            let Some(mut mouse) = mouse else { return Ok(None) };
+            let (buttons, lights) = (mouse.buttons()?, mouse.lights()?);
+            Ok(Some((mouse, buttons, lights)))
+        });
+        match opened {
+            Ok(None) => {}
+            Ok(Some((mouse, buttons, lights))) => {
+                self.snap.mouse = Some((mouse.model, buttons));
+                if let Some(lights) = lights {
+                    self.snap.zones.push(Zone { id: format!("{MOUSE}:0"), name: "Mouse".into(), detail: format!("Logitech {}", mouse.model) });
+                    self.sort_zones();
+                    let layouts = vec![Layout { light: 0, leds: lights.places() }];
+                    self.light_up(MOUSE, lights, layouts);
+                }
+                self.mouse = Some(mouse);
+            }
+            Err(e) if asleep(&e) => {}
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.snap.mouse_error = Some("The mouse needs permission. The README explains how to give it.".into());
+            }
+            Err(e) => self.snap.mouse_error = Some(format!("The mouse can't be used: {e}")),
+        }
+    }
+
+    fn forget_mouse(&mut self) {
+        self.mouse = None;
+        self.stages.remove(MOUSE);
+        self.snap.zones.retain(|z| !z.id.starts_with(MOUSE));
+        self.snap.mouse = None;
+        self.snap.buttons_error = None;
+    }
+
+    fn use_buttons(&mut self, run: impl FnOnce(&mut Mouse) -> io::Result<Option<Buttons>>) {
+        let Some(mouse) = &mut self.mouse else { return };
+        let result = run(mouse);
+        self.snap.buttons_error = match result {
+            Ok(buttons) => {
+                self.snap.mouse = Some((mouse.model, buttons));
+                None
+            }
+            Err(e) if asleep(&e) => Some("The mouse doesn't answer. Move it to wake it up, then try again.".into()),
+            Err(e) => Some(format!("The mouse's buttons can't be used: {e}")),
+        };
+    }
+
+    /// Opens the keyboard, which is there while it is on its cable.
+    fn connect_keyboard(&mut self) {
+        if self.keyboard.as_ref().is_some_and(|k| k.check().is_ok()) || Instant::now() < self.keyboard_retry_at {
+            return;
+        }
+        self.keyboard_retry_at = Instant::now() + RETRY;
+        self.forget_keyboard();
+        self.snap.keyboard_error = None;
+        let opened = Keyboard::open(Config::keyboard_dir().ok()).and_then(|keyboard| {
+            let Some(mut keyboard) = keyboard else { return Ok(None) };
+            let seen = keyboard.look()?;
+            Ok(Some((keyboard, seen)))
+        });
+        match opened {
+            Ok(None) if Keyboard::has_receiver() => {
+                self.snap.keyboard_error = Some("The Keychron K2 Max can only be set over its cable, not 2.4 GHz. Plug the cable in and slide the switch on its side to Cable.".into());
+            }
+            Ok(None) => {}
+            Ok(Some((keyboard, seen))) => {
+                self.snap.keyboard = Some(seen);
+                if let Some(lights) = keyboard.lights() {
+                    self.snap.zones.push(Zone { id: format!("{KEYBOARD}:0"), name: "Keyboard".into(), detail: keyboard::MODEL.into() });
+                    self.sort_zones();
+                    self.light_up(KEYBOARD, lights, vec![Layout { light: 0, leds: keyboard::places() }]);
+                }
+                self.keyboard = Some(keyboard);
+            }
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                self.snap.keyboard_error = Some("The keyboard needs permission. The README explains how to give it.".into());
+            }
+            Err(e) => self.snap.keyboard_error = Some(format!("The keyboard can't be used: {e}")),
+        }
+    }
+
+    fn forget_keyboard(&mut self) {
+        self.keyboard = None;
+        self.stages.remove(KEYBOARD);
+        self.snap.zones.retain(|z| !z.id.starts_with(KEYBOARD));
+        self.snap.keyboard = None;
+        self.snap.keys_error = None;
+    }
+
+    fn use_keyboard(&mut self, run: impl FnOnce(&mut Keyboard) -> io::Result<Seen>) {
+        let Some(keyboard) = &mut self.keyboard else { return };
+        self.snap.keys_error = match run(keyboard) {
+            Ok(seen) => {
+                self.snap.keyboard = Some(seen);
+                None
+            }
+            Err(e) => Some(format!("The keyboard can't be set: {e}")),
+        };
+    }
+
+    /// Ends the app's effect on a device, which goes back to its own lighting if it has any.
+    fn release(&mut self, device: &'static str) {
+        self.config.lights.retain(|id, _| !id.starts_with(device));
+        if let Some(stage) = self.stages.remove(device) {
+            stage.quit();
+        }
+        // So that an effect picked later has something to play on.
+        if device == KEYBOARD {
+            if let Some(lights) = self.keyboard.as_ref().and_then(Keyboard::lights) {
+                self.light_up(KEYBOARD, lights, vec![Layout { light: 0, leds: keyboard::places() }]);
+            }
+            self.use_keyboard(Keyboard::look);
+        }
+    }
+
     /// Hands a device's lights to a thread of their own and restores what they were showing.
     fn light_up(&mut self, device: &'static str, driver: impl Driver, layouts: Vec<Layout>) {
         let tx = self.tx.clone();
@@ -368,6 +561,14 @@ impl Worker {
             BOARD => self.snap.headers_error = Some(format!("The motherboard refused a light setting: {e}")),
             // Unplugged, most likely. Opening it again tells.
             HEADSET => self.snap.zones.retain(|z| !z.id.starts_with(HEADSET)),
+            MOUSE => {
+                self.forget_mouse();
+                self.mouse_retry_at = Instant::now() + RETRY;
+            }
+            KEYBOARD => {
+                self.forget_keyboard();
+                self.keyboard_retry_at = Instant::now() + RETRY;
+            }
             GPU => self.snap.gpu_error = Some(format!("The graphics card refused a light setting: {e}")),
             _ => {
                 self.snap.device_error = Some(describe(e));
@@ -397,9 +598,9 @@ impl Worker {
         layouts
     }
 
-    /// The cooler first, then the rest of the case, and the headset last.
+    /// The cooler first, then the rest of the case, and what is on the desk last.
     fn sort_zones(&mut self) {
-        let rank = |id: &str| [KRAKEN, CONTROLLER, GPU, BOARD, HEADSET].iter().position(|d| id.starts_with(d));
+        let rank = |id: &str| [KRAKEN, CONTROLLER, GPU, BOARD, HEADSET, MOUSE, KEYBOARD].iter().position(|d| id.starts_with(d));
         self.snap.zones.sort_by_key(|z| (rank(&z.id), z.id.clone()));
     }
 
@@ -408,6 +609,7 @@ impl Worker {
         let mut lit = BTreeMap::new();
         let mut counted = BTreeMap::new();
         let mut board = false;
+        let mut glow: Option<(Glow, bool)> = None;
         for cmd in cmds {
             match cmd {
                 Cmd::Cooling(Channel::Pump, c) => pump = Some(c),
@@ -422,6 +624,18 @@ impl Worker {
                 Cmd::Light(id, light) => drop(lit.insert(id, light)),
                 Cmd::HeaderLeds(header, count) => drop(counted.insert(header, count)),
                 Cmd::Effects(effects) => self.effects = effects,
+                Cmd::ReadButtons => self.use_buttons(Mouse::buttons),
+                Cmd::Buttons(changes) => self.use_buttons(|mouse| mouse.assign(&changes)),
+                Cmd::RestoreButtons => self.use_buttons(Mouse::restore),
+                Cmd::ReadKeys => self.use_keyboard(Keyboard::look),
+                Cmd::Keys(changes) => self.use_keyboard(|keyboard| keyboard.assign(&changes)),
+                Cmd::RestoreKeys => self.use_keyboard(Keyboard::restore),
+                Cmd::Glow(new, save) => glow = Some((new, save || glow.is_some_and(|g| g.1))),
+                Cmd::Release(device) => {
+                    lit.retain(|id: &String, _| !id.starts_with(device));
+                    self.release(device);
+                }
+                Cmd::Quit(done) => self.quit = Some(done),
                 Cmd::Dark(device, e) => self.lights_failed(device, &e),
                 Cmd::Panel(p) => panel = Some(p),
                 Cmd::Style(sources, accent) => {
@@ -451,6 +665,12 @@ impl Worker {
         }
         if board {
             self.drive_board();
+        }
+        if let Some((glow, save)) = glow {
+            self.use_keyboard(|keyboard| {
+                keyboard.set_glow(glow, save)?;
+                keyboard.look()
+            });
         }
         for (header, count) in counted {
             self.config.header_leds.insert(header, count);
@@ -668,6 +888,41 @@ fn describe(e: &io::Error) -> String {
 mod tests {
     use super::*;
     use crate::hw::board::tests::Fake;
+
+    /// Goes through everything the app does with the keyboard, without opening any other device.
+    #[test]
+    #[ignore = "changes real hardware"]
+    fn live_keyboard_worker() {
+        let light = |effect: &str| Light { effect: format!("org.conjurergb.{effect}"), values: Default::default(), speed: 2 };
+        let mut config = Config::default();
+        config.lights.insert("keyboard:0".into(), light("rainbow"));
+        let (tx, rx) = mpsc::channel();
+        let mut w = Worker::new(config, Library::built_in(), tx, Box::new(|_| {}));
+        let seen = |w: &mut Worker, cmd| {
+            w.apply(vec![cmd]);
+            thread::sleep(Duration::from_secs(2));
+            w.apply(vec![Cmd::ReadKeys]);
+            assert_eq!((&w.snap.keyboard_error, &w.snap.keys_error), (&None, &None));
+            w.snap.keyboard.clone().expect("a K2 Max on its cable")
+        };
+        w.connect_keyboard();
+        assert_eq!(w.snap.zones.iter().map(|z| z.id.as_str()).collect::<Vec<_>>(), ["keyboard:0"]);
+        let first = seen(&mut w, Cmd::ReadKeys);
+        assert!(first.playing && first.each_key);
+
+        let other = Glow { effect: 1, color: [85, 255], ..first.glow };
+        let now = seen(&mut w, Cmd::Glow(other, true));
+        assert!(now.playing && now.glow == other, "{now:?}");
+        let now = seen(&mut w, Cmd::Release(KEYBOARD));
+        assert!(!now.playing && now.glow == other && w.config.lights.is_empty(), "{now:?}");
+        let now = seen(&mut w, Cmd::Light("keyboard:0".into(), light("comet")));
+        assert!(now.playing && now.glow == other);
+        seen(&mut w, Cmd::Glow(first.glow, true));
+        std::mem::take(&mut w.stages).into_values().for_each(Stage::quit);
+        let now = seen(&mut w, Cmd::ReadKeys);
+        assert_eq!(now, Seen { playing: false, ..first });
+        assert!(rx.try_recv().is_err(), "the lights never failed");
+    }
 
     #[test]
     fn motherboard_fans_follow_the_heat_until_given_back() {

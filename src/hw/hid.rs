@@ -4,7 +4,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const REPORT: usize = 64;
@@ -20,14 +20,17 @@ pub struct Hid {
 impl Hid {
     /// Opens the first hidraw node matching `vid`/`pid`, or `None` when it isn't plugged in.
     pub fn open(vid: u16, pid: u16) -> io::Result<Option<Hid>> {
-        let Some(node) = find(vid, pid)? else { return Ok(None) };
+        nodes(vid, pid)?.first().map(|node| Hid::open_node(node)).transpose()
+    }
+
+    pub fn open_node(node: &Path) -> io::Result<Hid> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
-            .open(&node)
+            .open(node)
             .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", node.display())))?;
-        Ok(Some(Hid { file }))
+        Ok(Hid { file })
     }
 
     pub fn send(&mut self, data: &[u8]) -> io::Result<()> {
@@ -92,28 +95,36 @@ impl Hid {
 
     fn wait_for(&mut self, prefix: [u8; 2]) -> io::Result<[u8; REPORT]> {
         let deadline = Instant::now() + TIMEOUT;
+        while let Some(report) = self.next(deadline)? {
+            if report[..2] == prefix {
+                return Ok(report);
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            format!("device did not answer {:02x} {:02x}", prefix[0] - 1, prefix[1]),
+        ))
+    }
+
+    /// The next report, or `None` if none comes before the deadline. One that is already waiting
+    /// counts even after it.
+    pub fn next(&mut self, deadline: Instant) -> io::Result<Option<[u8; REPORT]>> {
         loop {
+            if let Some(report) = self.read_one()? {
+                return Ok(Some(report));
+            }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    format!("device did not answer {:02x} {:02x}", prefix[0] - 1, prefix[1]),
-                ));
+                return Ok(None);
             }
             let mut fd = libc::pollfd { fd: self.file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
             // SAFETY: `fd` is one valid pollfd for an open descriptor that outlives the call.
             let ready = unsafe { libc::poll(&mut fd, 1, left.as_millis().max(1) as libc::c_int) };
             if ready < 0 {
                 let e = io::Error::last_os_error();
-                if e.kind() == io::ErrorKind::Interrupted {
-                    continue;
+                if e.kind() != io::ErrorKind::Interrupted {
+                    return Err(e);
                 }
-                return Err(e);
-            }
-            if let Some(report) = self.read_one()?
-                && report[..2] == prefix
-            {
-                return Ok(report);
             }
         }
     }
@@ -138,15 +149,31 @@ impl Hid {
     }
 }
 
-fn find(vid: u16, pid: u16) -> io::Result<Option<PathBuf>> {
+/// The hidraw nodes of every device matching `vid`/`pid`. A USB device can have several.
+pub fn nodes(vid: u16, pid: u16) -> io::Result<Vec<PathBuf>> {
     let want = format!(":{vid:08X}:{pid:08X}");
-    let Ok(entries) = fs::read_dir("/sys/class/hidraw") else { return Ok(None) };
+    let Ok(entries) = fs::read_dir("/sys/class/hidraw") else { return Ok(Vec::new()) };
+    let mut nodes = Vec::new();
     for entry in entries {
         let entry = entry?;
         let uevent = fs::read_to_string(entry.path().join("device/uevent")).unwrap_or_default();
         if uevent.lines().any(|l| l.starts_with("HID_ID=") && l.ends_with(&want)) {
-            return Ok(Some(PathBuf::from("/dev").join(entry.file_name())));
+            nodes.push(Path::new("/dev").join(entry.file_name()));
         }
     }
-    Ok(None)
+    Ok(nodes)
+}
+
+/// Every hidraw node there is, which changes when something is plugged in or out.
+pub fn all_nodes() -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir("/sys/class/hidraw") else { return Vec::new() };
+    let mut nodes: Vec<PathBuf> = entries.flatten().map(|e| Path::new("/dev").join(e.file_name())).collect();
+    nodes.sort();
+    nodes
+}
+
+/// The description a device gives of its reports.
+pub fn descriptor(node: &Path) -> Vec<u8> {
+    let name = node.file_name().unwrap_or_default();
+    fs::read(Path::new("/sys/class/hidraw").join(name).join("device/report_descriptor")).unwrap_or_default()
 }

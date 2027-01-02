@@ -13,8 +13,10 @@ use super::board::{Board, Fan};
 use super::gpu::{self, Gpu};
 use super::headset::{self, Headset};
 use super::hid::Hid;
+use super::keyboard::{self, Code, Keyboard};
 use super::kraken::{Asset, Channel, Kraken, LCD, VID, asset_kib};
 use super::lights::{Accessory, Nzxt, accessories};
+use super::mouse::{Action, Mouse};
 use super::mystic::{HEADERS, Mystic, strip};
 use crate::config::{Config, Cooling};
 use crate::effects::{Library, Light, Rgb, Show};
@@ -126,6 +128,116 @@ impl<D: Driver> Driver for Counted<D> {
     fn settled(&self) -> bool {
         self.0.settled()
     }
+
+    fn release(&mut self) {
+        self.0.release();
+    }
+}
+
+/// Ends on the mouse's own lighting.
+#[test]
+#[ignore = "changes real hardware"]
+fn live_mouse_lights() {
+    let mouse = Mouse::open(None).unwrap().expect("a G502 that is awake");
+    let lights = mouse.lights().unwrap().expect("it has lights");
+    let places = lights.places();
+    println!("{} with {} LEDs", mouse.model, places.len());
+    let n = Arc::new(AtomicUsize::new(0));
+    let stage = Stage::start(Counted(lights, n.clone()), vec![Layout { light: 0, leds: places }], |e| panic!("lost: {e}"));
+    let library = Library::built_in();
+    let play = |light: Light, seconds: u64| {
+        n.store(0, Ordering::Relaxed);
+        stage.play(0, Show::new(library.get(&light.effect).unwrap(), &light).unwrap());
+        sleep(Duration::from_secs(seconds));
+        let rate = n.load(Ordering::Relaxed) as f64 / seconds as f64;
+        println!("{}: {rate:.1} frames a second", light.effect);
+        rate
+    };
+    for rgb in [[255, 0, 0], [0, 255, 0], [0, 0, 255]] {
+        play(Light::one_color(rgb), 2);
+    }
+    for effect in ["org.conjurergb.rainbow", "org.conjurergb.comet"] {
+        assert!(play(Light { effect: effect.into(), values: Default::default(), speed: 2 }, 6) > 8.0);
+    }
+    stage.quit();
+}
+
+/// Sets the last button to Calculator and back, by way of the copy the app keeps.
+#[test]
+#[ignore = "writes to the mouse's memory"]
+fn live_mouse_buttons() {
+    let mut mouse = Mouse::open(Config::mouse_dir().ok()).unwrap().expect("a G502 that is awake");
+    let before = mouse.buttons().unwrap().expect("it stores its buttons");
+    for (name, [alone, shifted]) in &before.buttons {
+        println!("{name}: {} / {}", alone.name(), shifted.name());
+    }
+    assert!(!before.restorable, "its buttons were changed before, and this test would lose that");
+    let last = before.buttons.len() - 1;
+    let changed = mouse.assign(&[(false, last, Action::Media(0x192))]).unwrap().unwrap();
+    let read = mouse.buttons().unwrap().unwrap();
+    let restored = mouse.restore().unwrap().unwrap();
+    assert_eq!((read.buttons[last].1[0], read.restorable), (Action::Media(0x192), true));
+    assert_eq!(changed, read);
+    assert_eq!(restored, before);
+    assert_eq!(mouse.buttons().unwrap().unwrap(), before);
+}
+
+/// Ends on the keyboard's own lighting.
+#[test]
+#[ignore = "changes real hardware"]
+fn live_keyboard_lights() {
+    let mut keyboard = Keyboard::open(Config::keyboard_dir().ok()).unwrap().expect("a K2 Max on its cable");
+    let before = keyboard.look().unwrap();
+    println!("firmware {}, {:?}", before.firmware, before.glow);
+    assert!(!before.playing);
+    let n = Arc::new(AtomicUsize::new(0));
+    let layout = Layout { light: 0, leds: keyboard::places() };
+    let stage = Stage::start(Counted(keyboard.lights().expect("firmware 1.1"), n.clone()), vec![layout], |e| panic!("lost: {e}"));
+    let library = Library::built_in();
+    let play = |light: Light, seconds: u64| {
+        n.store(0, Ordering::Relaxed);
+        stage.play(0, Show::new(library.get(&light.effect).unwrap(), &light).unwrap());
+        sleep(Duration::from_secs(seconds));
+        let rate = n.load(Ordering::Relaxed) as f64 / seconds as f64;
+        println!("{}: {rate:.1} frames a second", light.effect);
+        rate
+    };
+    for rgb in [[255, 0, 0], [0, 255, 0], [0, 0, 255]] {
+        play(Light::one_color(rgb), 2);
+    }
+    for effect in ["org.conjurergb.rainbow", "org.conjurergb.comet", "org.conjurergb.breathing"] {
+        assert!(play(Light { effect: effect.into(), values: Default::default(), speed: 2 }, 5) > 15.0);
+    }
+    // Its own lighting can be changed meanwhile, and the app's goes on.
+    let glow = keyboard::Glow { effect: 1, ..before.glow };
+    keyboard.set_glow(glow, true).unwrap();
+    let during = keyboard.look().unwrap();
+    assert!(during.playing && during.glow == glow);
+    sleep(Duration::from_secs(2));
+    keyboard.set_glow(before.glow, true).unwrap();
+    stage.quit();
+    assert_eq!(keyboard.look().unwrap(), before);
+}
+
+/// Sets Fn and the last key to Calculator and back, by way of the copy the app keeps.
+#[test]
+#[ignore = "writes to the keyboard's memory"]
+fn live_keyboard_keys() {
+    let mut keyboard = Keyboard::open(Config::keyboard_dir().ok()).unwrap().expect("a K2 Max on its cable");
+    let before = keyboard.look().unwrap();
+    for (layer, codes) in before.codes.iter().enumerate() {
+        println!("layer {layer}: {}", codes.iter().map(|c| c.short()).collect::<Vec<_>>().join(", "));
+    }
+    assert!(!before.restorable, "its keys were changed before, and this test would lose that");
+    let (layer, last) = (keyboard::layer(before.windows, true), before.codes[0].len() - 1);
+    let calculator = Code(0xb2);
+    let changed = keyboard.assign(&[(layer, last, calculator)]).unwrap();
+    let read = keyboard.look().unwrap();
+    let restored = keyboard.restore().unwrap();
+    assert_eq!((read.codes[layer][last], read.restorable), (calculator, true));
+    assert_eq!(changed, read);
+    assert_eq!(restored, before);
+    assert_eq!(keyboard.look().unwrap(), before);
 }
 
 /// Plays effects on every light at once, watching that the cooler still answers. Ends on the saved
