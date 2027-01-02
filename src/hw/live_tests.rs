@@ -83,7 +83,7 @@ fn live_lcd() {
     }
     assert!(size > 1600);
 
-    let path = std::env::temp_dir().join(format!("nos-rgb-live-{}.gif", std::process::id()));
+    let path = std::env::temp_dir().join(format!("nos-control-live-{}.gif", std::process::id()));
     let mut encoder = image::codecs::gif::GifEncoder::new(std::fs::File::create(&path).unwrap());
     for i in 0..24u32 {
         let img = RgbaImage::from_fn(320, 320, |x, _| if (x + i * 14) % 336 < 60 { Rgba([255, 60, 160, 255]) } else { Rgba([10, 10, 40, 255]) });
@@ -504,7 +504,7 @@ fn live_compare_fans() {
         play("motherboard", Box::new(Mystic::open().unwrap().expect("Mystic Light connected")), headers),
     ];
     let rates = all.map(|t| t.join().unwrap());
-    println!("Done. Open NOS RGB to get your own lighting back.");
+    println!("Done. Open NOS Control to get your own lighting back.");
     assert!(rates.iter().all(|r| *r > 25.0), "every fan is as smooth as the others");
 }
 
@@ -512,13 +512,13 @@ fn live_compare_fans() {
 fn wait_for_the_app_to_quit() {
     let running = || {
         let processes = std::fs::read_dir("/proc").unwrap().flatten();
-        processes.map(|p| std::fs::read_to_string(p.path().join("comm")).unwrap_or_default()).any(|name| name.trim() == "nos-rgb")
+        processes.map(|p| std::fs::read_to_string(p.path().join("comm")).unwrap_or_default()).any(|name| name.trim() == "nos-control")
     };
     if running() {
-        println!("NOS RGB is still running. Choose Quit in its tray icon's menu, and this goes on by itself.");
+        println!("NOS Control is still running. Choose Quit in its tray icon's menu, and this goes on by itself.");
         let begun = Instant::now();
         while running() {
-            assert!(begun.elapsed() < Duration::from_secs(120), "NOS RGB is still running");
+            assert!(begun.elapsed() < Duration::from_secs(120), "NOS Control is still running");
             sleep(Duration::from_millis(500));
         }
         println!("It quit. Starting in 2 s, watch the fan.");
@@ -596,5 +596,5 @@ fn live_pump_ring() {
     sleep(Duration::from_secs(4));
     println!("Step 5, 7 s: the red part going round again");
     round(&mut lights, &[0, 1]);
-    println!("Done. In which steps did the ring do that? Open NOS RGB to get your own lighting back.");
+    println!("Done. In which steps did the ring do that? Open NOS Control to get your own lighting back.");
 }

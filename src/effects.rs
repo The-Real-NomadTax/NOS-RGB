@@ -41,7 +41,7 @@ const BUILT_IN: [&str; 22] = [
 ];
 
 const STATIC: &str = "org.conjurergb.static";
-const OFF: &str = "local.nos_rgb.off";
+const OFF: &str = "local.nos_control.off";
 /// The parameter most one-color effects share, so a color survives switching between them.
 const COLOR: &str = "color";
 
@@ -407,7 +407,7 @@ pub mod tests {
 
     #[test]
     fn added_effects_are_copied_checked_and_found_again() {
-        let root = std::env::temp_dir().join(format!("nos-rgb-effects-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("nos-control-effects-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let dir = root.join("effects");
         fs::create_dir_all(&root).unwrap();

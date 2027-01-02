@@ -3,7 +3,7 @@
 # Run it as yourself; it asks for your password when it needs root. `--remove` undoes it.
 set -eu
 
-rule=/etc/udev/rules.d/71-nos-rgb-keyboard.rules
+rule=/etc/udev/rules.d/71-nos-control-keyboard.rules
 
 case "${1:-}" in
     "")

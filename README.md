@@ -1,14 +1,15 @@
-# NOS RGB
+# NOS Control
 
 Controls an NZXT Kraken Elite (2024) and NZXT RGB Controller on Linux: pump and radiator fan
-speeds, fan and pump ring lighting, and the LCD (live temperatures, images and GIFs). Built with
+speeds, fan and pump ring lighting, and the LCD (live temperatures, images and GIFs). It also controls
+motherboard fans, more lights, and the buttons and keys of some mice and keyboards; see below. Built with
 [Rune](https://github.com/anomalyco/rune).
 
 ```sh
-./install.sh            # build and add to the app menu
-nos-rgb                 # open the window; closing it leaves the app in the tray
-nos-rgb --background    # start in the tray with saved settings applied
-nos-rgb status          # print temperatures and speeds
+./install.sh              # build and add to the app menu
+nos-control               # open the window; closing it leaves the app in the tray
+nos-control --background  # start in the tray with saved settings applied
+nos-control status        # print temperatures and speeds
 ```
 
 - No root needed, but liquidctl's udev rules must be installed (`pacman -S liquidctl`).
@@ -19,7 +20,9 @@ nos-rgb status          # print temperatures and speeds
   startup" starts it that way when you log in. Turn that on from the installed app, not `just run`,
   which also stops when its terminal closes.
 - Moving lighting effects and the Temperatures screen only run while the app is running (the tray counts).
-- Settings are saved in `~/.config/nos-rgb/config.json`.
+- Settings are saved in `~/.config/nos-control/config.json`.
+- It was called NOS RGB before. Quit that, and `./install.sh` moves its settings over. The setup scripts
+  below still work as they were; running one again renames what it installed.
 - Fans plugged into the motherboard need a driver for speed control; see below.
 
 ## Lighting effects
@@ -27,7 +30,7 @@ nos-rgb status          # print temperatures and speeds
 Every effect is a [REXF](https://github.com/Aspenini/ConjureRGB/tree/master/spec/rexf) file, and all
 lights play the same ones. **Add…** on the Lighting page adds your own, or drop a `.rexf` file there.
 
-- Added effects are copied to `~/.config/nos-rgb/effects`. Delete the file and restart the app to
+- Added effects are copied to `~/.config/nos-control/effects`. Delete the file and restart the app to
   remove one.
 - The app works out each LED's color about 30 times a second, so moving effects freeze when you quit
   it. Still ones stay.
@@ -96,7 +99,7 @@ changing its DPI), or nothing. `./mouse.sh` adds a rule that lets you use it wit
   LIGHTSPEED have no lights the app can set.
 - Buttons are saved on the mouse, in the profile it is using, so they work without the app and on other
   computers. "With G-Shift held" gives every button a second use while one set to "G-Shift (hold)" is down.
-- Before changing anything for the first time, the app copies the profile to `~/.config/nos-rgb/mouse`.
+- Before changing anything for the first time, the app copies the profile to `~/.config/nos-control/mouse`.
   "Restore old buttons" puts the buttons back from there.
 - Macros, DPI values and switching profiles for each game aren't supported. Macros made by other programs
   stay until you replace them.
@@ -118,7 +121,7 @@ Shift, Alt and Super held, a media key, a mouse button, something the keyboard d
   has; updating clears the keyboard's settings. Keys and its own lighting work with older ones too.
 - The keyboard has one brightness for all its keys, so where an effect fades, each key is either lit or dark.
 - There is a set of keys for each side of the Mac and Windows switch, and for while Fn is held.
-- Before changing a key for the first time, the app copies them all to `~/.config/nos-rgb/keyboard`.
+- Before changing a key for the first time, the app copies them all to `~/.config/nos-control/keyboard`.
   "Restore old keys" puts them back from there.
 - Making macros isn't supported. Ones made by other programs stay until you replace them.
 - When you quit the app, the keyboard goes back to its own lighting.

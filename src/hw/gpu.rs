@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn only_the_supported_cards_own_bus_is_used() {
-        let root = std::env::temp_dir().join(format!("nos-rgb-gpu-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("nos-control-gpu-{}", std::process::id()));
         let buses = root.join("buses");
         fs::create_dir_all(&buses).unwrap();
         let add = |n: u8, name: &str, device: &str| {

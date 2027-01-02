@@ -77,7 +77,7 @@ install:
 
 # Remove the app; keeps your settings
 uninstall:
-    rm -f ~/.local/bin/nos-rgb "${XDG_DATA_HOME:-$HOME/.local/share}/applications/local.nos_rgb.desktop"
+    rm -f ~/.local/bin/nos-control "${XDG_DATA_HOME:-$HOME/.local/share}/applications/local.nos_control.desktop"
 
 # Install the driver for fans plugged into the motherboard; asks for your password
 motherboard-fans:

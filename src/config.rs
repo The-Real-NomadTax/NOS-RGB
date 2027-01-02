@@ -1,4 +1,4 @@
-//! Settings, saved to `~/.config/nos-rgb/config.json`. Anything still `None` has never been set
+//! Settings, saved to `~/.config/nos-control/config.json`. Anything still `None` has never been set
 //! here, and the app leaves the device's own setting alone.
 
 use std::collections::BTreeMap;
@@ -222,7 +222,7 @@ impl Config {
     fn dir() -> io::Result<PathBuf> {
         let base = env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
         base.or_else(|| env::home_dir().map(|h| h.join(".config")))
-            .map(|b| b.join("nos-rgb"))
+            .map(|b| b.join("nos-control"))
             .ok_or_else(|| io::Error::other("no home directory"))
     }
 

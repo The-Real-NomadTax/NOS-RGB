@@ -311,7 +311,7 @@ mod tests {
 
     #[test]
     fn gifs_become_lcd_sized_and_keep_their_timing() {
-        let path = std::env::temp_dir().join(format!("nos-rgb-test-{}.gif", std::process::id()));
+        let path = std::env::temp_dir().join(format!("nos-control-test-{}.gif", std::process::id()));
         sample_gif(&path, 5);
         let media = load(&path, 1);
         std::fs::remove_file(&path).unwrap();

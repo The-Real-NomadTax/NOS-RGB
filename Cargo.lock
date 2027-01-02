@@ -275,7 +275,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nos-rgb"
+name = "nos-control"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",

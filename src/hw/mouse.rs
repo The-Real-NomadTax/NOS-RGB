@@ -831,7 +831,7 @@ mod tests {
 
     #[test]
     fn the_first_copy_of_the_old_buttons_is_kept() {
-        let dir = std::env::temp_dir().join(format!("nos-rgb-mouse-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("nos-control-mouse-{}", std::process::id()));
         let m = Memory { feature: 1, size: 255, profiles: 5, from_zero: false, has_shift: true, names: vec!["Left button".into()], backups: Some(dir.clone()), id: "x".into() };
         let old = profile();
         let mut new = old.clone();

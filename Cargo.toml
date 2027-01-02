@@ -1,8 +1,8 @@
 [package]
-name = "nos-rgb"
+name = "nos-control"
 version = "0.1.0"
 edition = "2024"
-description = "Fan, pump, RGB and LCD control for NZXT Kraken coolers and RGB controllers"
+description = "Cooling, lighting, mouse and keyboard control"
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "fe9b5cfd5409a32d66958d3ecad4645197ae2c75", features = ["native-file-dialog"] }

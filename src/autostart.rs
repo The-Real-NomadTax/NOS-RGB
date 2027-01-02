@@ -9,7 +9,7 @@ mod entry {
     use crate::APP_ID;
 
     fn options() -> LoginItemOptions {
-        LoginItemOptions::new().app_id(APP_ID).display_name("NOS RGB").arg("--background")
+        LoginItemOptions::new().app_id(APP_ID).display_name("NOS Control").arg("--background")
     }
 
     pub fn enabled() -> bool {

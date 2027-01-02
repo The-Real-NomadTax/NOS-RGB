@@ -3,7 +3,7 @@
 # Run it as yourself; it asks for your password when it needs root. `--remove` undoes it.
 set -eu
 
-rule=/etc/udev/rules.d/71-nos-rgb-mouse.rules
+rule=/etc/udev/rules.d/71-nos-control-mouse.rules
 # On a cable: Proteus Core, Proteus Spectrum, HERO, LIGHTSPEED, X, X LIGHTSPEED, X PLUS.
 # On their receivers: LIGHTSPEED, X LIGHTSPEED, X PLUS.
 mice="C07D C332 C08B C08D C099 C098 C095 407F 409F 4099"

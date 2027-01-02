@@ -1,6 +1,6 @@
 //! Fan, pump, lighting and LCD control for the NZXT Kraken Elite and NZXT RGB Controller.
 //!
-//! `nos-rgb` opens the window; `--background` starts in the tray with saved settings applied;
+//! `nos-control` opens the window; `--background` starts in the tray with saved settings applied;
 //! `status` prints the current readings.
 
 mod autostart;
@@ -18,7 +18,7 @@ use config::Config;
 use effects::Library;
 use ui::{State, Tab};
 
-const APP_ID: &str = "local.nos_rgb";
+const APP_ID: &str = "local.nos_control";
 
 fn spec() -> AppSpec<State> {
     AppSpec {
@@ -75,7 +75,7 @@ fn spec() -> AppSpec<State> {
                 s.tab = Tab::Display;
             }),
         ],
-        ..AppSpec::new("NOS RGB", (1040.0, 720.0), || State::new(Config::default(), Library::built_in()), ui::view)
+        ..AppSpec::new("NOS Control", (1040.0, 720.0), || State::new(Config::default(), Library::built_in()), ui::view)
     }
 }
 
@@ -88,7 +88,7 @@ fn main() {
         // Rune's own headless tools (`--snap`, `--tree`, ...) never touch the devices.
         _ if cfg!(debug_assertions) && args[0].starts_with("--") => rune::run(spec()),
         _ => {
-            eprintln!("usage: nos-rgb [--background | status]");
+            eprintln!("usage: nos-control [--background | status]");
             std::process::exit(2);
         }
     }
@@ -120,7 +120,7 @@ fn run(background: bool) {
     });
 
     let menu = vec![TrayItem::action("open", "Open"), TrayItem::Separator, TrayItem::action("quit", "Quit")];
-    let tray = TraySpec::new(APP_ID, "NOS RGB", tray_icon()).tooltip("NOS RGB").menu(menu);
+    let tray = TraySpec::new(APP_ID, "NOS Control", tray_icon()).tooltip("NOS Control").menu(menu);
     let tray = Tray::new(tray, move |event| match event {
         TrayEvent::Activate { token: Some(token) } => handle.activate(token),
         TrayEvent::Activate { token: None } => handle.open(),
@@ -136,7 +136,7 @@ fn run(background: bool) {
                 app = app.windowless();
             }
         }
-        Err(e) => eprintln!("nos-rgb: no tray icon, so closing the window quits: {e}"),
+        Err(e) => eprintln!("nos-control: no tray icon, so closing the window quits: {e}"),
     }
     app.run();
     drop(tray);

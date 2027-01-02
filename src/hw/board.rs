@@ -166,7 +166,7 @@ pub mod tests {
 
     impl Fake {
         pub fn new(name: &str) -> Fake {
-            let fake = Fake(std::env::temp_dir().join(format!("nos-rgb-board-{name}-{}", std::process::id())));
+            let fake = Fake(std::env::temp_dir().join(format!("nos-control-board-{name}-{}", std::process::id())));
             let _ = fs::remove_dir_all(&fake.0);
             fs::create_dir_all(fake.0.join("hwmon0")).unwrap();
             fs::create_dir_all(fake.0.join("hwmon1")).unwrap();
